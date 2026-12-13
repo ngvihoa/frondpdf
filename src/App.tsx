@@ -6,7 +6,10 @@ import {
 } from 'lucide-react';
 import { PagePreview } from './PagePreview';
 import type { PdfPreview } from './pdf-preview';
-import { fileKind, filenameStem, parseRanges, type PageRef } from './pages';
+import { fileKind, filenameStem, type PageRef } from './pages';
+import { exportPageGroups, PAGE_LIMIT, type ExportScope } from './export-pages';
+import { defaultNumbering, numberOutputPages, type NumberingOptions, type PageNumber } from './page-numbering';
+import { PageNumberSettings } from './PageNumberSettings';
 import { defaultImageLayout, imageLayoutError, type ImageLayoutOptions, type ImageQuality } from './image-layout';
 import { ImageExportSettings } from './ImageExportSettings';
 import type { ExportRequest } from './export-worker';
@@ -17,7 +20,6 @@ import { WorkspaceError } from './workspace-error';
 import { cleanupExpiredDrafts, LocalDraft, type DraftSource } from './local-draft';
 
 type Mode = 'workspace' | 'extract' | 'images';
-type Scope = 'all' | 'selected' | 'ranges';
 type ExportFormat = 'pdf' | 'zip' | ImageFormat;
 type Entry = DraftSource;
 type History = { pages: PageRef[]; past: PageRef[][]; future: PageRef[][] };
@@ -28,10 +30,11 @@ type DraftWorkspace = {
   history: History;
   mode: Mode;
   selected: string[];
-  scope: Scope;
+  scope: ExportScope;
   ranges: string;
   format: ExportFormat;
   imageDpi?: number;
+  numbering?: NumberingOptions;
   name: string;
   imageLayout: ImageLayoutOptions;
   imageQuality: ImageQuality;
@@ -40,7 +43,6 @@ type DraftWorkspace = {
 const EMPTY: History = { pages: [], past: [], future: [] };
 const FILE_LIMIT = 60 * 1024 * 1024;
 const SESSION_LIMIT = 150 * 1024 * 1024;
-const PAGE_LIMIT = 600;
 const IMAGE_DPI_OPTIONS = [72, 150, 300];
 const DEFAULT_IMAGE_DPI = 150;
 const PAGE_DRAG = 'application/x-frondpdf-page';
@@ -80,10 +82,11 @@ export function App() {
   const [history, setHistory] = useState<History>(EMPTY);
   const [sources, setSources] = useState(new Map<string, Entry>());
   const [selected, setSelected] = useState(new Set<string>());
-  const [scope, setScope] = useState<Scope>('all');
+  const [scope, setScope] = useState<ExportScope>('all');
   const [ranges, setRanges] = useState('');
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [imageDpi, setImageDpi] = useState(DEFAULT_IMAGE_DPI);
+  const [numbering, setNumbering] = useState(defaultNumbering);
   const [imageLayout, setImageLayout] = useState(defaultImageLayout);
   const [imageQuality, setImageQuality] = useState<ImageQuality>('full');
   const [name, setName] = useState('frondpdf');
@@ -92,6 +95,7 @@ export function App() {
   const [fileHover, setFileHover] = useState(false);
   const [dropPage, setDropPage] = useState<string>();
   const [previewId, setPreviewId] = useState<string>();
+  const [numberPreview, setNumberPreview] = useState<{ pages: PageRef[]; numbers: (PageNumber | undefined)[]; index: number }>();
   const [showHelp, setShowHelp] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -134,12 +138,14 @@ export function App() {
     setSources(new Map());
     setSelected(new Set());
     setPreviewId(undefined);
+    setNumberPreview(undefined);
     setBusy(undefined);
     setMode('workspace');
     setScope('all');
     setRanges('');
     setFormat('pdf');
     setImageDpi(DEFAULT_IMAGE_DPI);
+    setNumbering(defaultNumbering);
     setImageLayout(defaultImageLayout);
     setImageQuality('full');
     setName('frondpdf');
@@ -188,6 +194,7 @@ export function App() {
         setRanges(workspace.ranges);
         setFormat(workspace.format);
         setImageDpi(workspace.imageDpi ?? DEFAULT_IMAGE_DPI);
+        setNumbering(workspace.numbering ?? defaultNumbering);
         setName(workspace.name);
         setImageLayout(workspace.imageLayout);
         setImageQuality(workspace.imageQuality);
@@ -206,7 +213,7 @@ export function App() {
     setDraftStatus('saving');
     let active = true;
     const timer = window.setTimeout(() => {
-      const snapshot = { history, mode, selected: [...selected], scope, ranges, format, name, imageLayout, imageQuality, imageDpi };
+      const snapshot = { history, mode, selected: [...selected], scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering };
       void draft.save(snapshot, [...sources.values()]).then(
         () => { if (active) setDraftStatus('saved'); },
         () => { if (active) setDraftStatus('failed'); },
@@ -216,7 +223,7 @@ export function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, name, imageLayout, imageQuality, imageDpi, sources]);
+  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering, sources]);
 
   async function changeDraft(enabled: boolean, clearWorkspace = false) {
     if (changingDraft) return;
@@ -410,30 +417,15 @@ export function App() {
     }, 30_000);
   }
 
-  async function exportWorkspace(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!toolsReady || activeJob.current || !canExport) return;
-    setFeedback(undefined);
-    const zip = format === 'zip';
-    const stem = filenameStem(imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name);
-    let groups: PageRef[][];
+  function prepareExport() {
     try {
-      if (scope === 'ranges') {
-        if (zip) {
-          const chunks = ranges.split(/[;\n]/).filter((group) => group.trim());
-          if (!chunks.length) throw new WorkspaceError('emptyGroups');
-          if (chunks.length > 50) throw new WorkspaceError('tooManyGroups');
-          groups = chunks.map((group) => parseRanges(group, pages.length).map((i) => pages[i]));
-          if (groups.reduce((count, group) => count + group.length, 0) > PAGE_LIMIT) {
-            throw new WorkspaceError('tooManyExportPages');
-          }
-        } else {
-          groups = [parseRanges(ranges, pages.length).map((i) => pages[i])];
-        }
-      } else {
-        const chosen = scope === 'selected' ? selectedPages : pages;
-        groups = zip ? chosen.map((page) => [page]) : [chosen];
-      }
+      const groups = exportPageGroups(pages, selectedPages, scope, ranges, format === 'zip');
+      const ordered = groups.flat();
+      const exportSources = [...new Set(ordered.map((page) => page.sourceId))].map((id) => sources.get(id)!);
+      const layoutError = exportSources.some((source) => source.kind !== 'pdf') ? imageLayoutError(imageLayout) : undefined;
+      if (layoutError) throw new WorkspaceError(layoutError);
+      const numbers = !imageFormat && numbering.enabled ? numberOutputPages(ordered.length, numbering) : undefined;
+      return { groups, ordered, exportSources, numbers };
     } catch (error) {
       const code = error instanceof WorkspaceError ? error.code : 'exportFailed';
       const pageCount = String(pages.length);
@@ -441,13 +433,23 @@ export function App() {
       return;
     }
 
-    const ids = new Set(groups.flat().map((page) => page.sourceId));
-    const exportSources = [...ids].map((id) => sources.get(id)!);
-    const layoutError = exportSources.some((source) => source.kind !== 'pdf') ? imageLayoutError(imageLayout) : undefined;
-    if (layoutError) {
-      setFeedback({ error: true, message: (labels) => labels.errors[layoutError] });
-      return;
-    }
+  }
+
+  function previewPageNumbers() {
+    setFeedback(undefined);
+    const prepared = prepareExport();
+    if (prepared?.numbers) setNumberPreview({ pages: prepared.ordered, numbers: prepared.numbers, index: 0 });
+  }
+
+  async function exportWorkspace(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!toolsReady || activeJob.current || !canExport) return;
+    setFeedback(undefined);
+    const prepared = prepareExport();
+    if (!prepared) return;
+    const { groups, ordered, exportSources, numbers } = prepared;
+    const zip = format === 'zip';
+    const stem = filenameStem(imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name);
     const controller = new AbortController();
     const job: ActiveJob = { kind: 'export', cancel: () => controller.abort() };
     activeJob.current = job;
@@ -471,7 +473,7 @@ export function App() {
       let filename = `${stem}.${format}`;
       let blob: Blob;
       if (imageFormat) {
-        const images = await exportPageImages(groups.flat(), sources, preview.current!, {
+        const images = await exportPageImages(ordered, sources, preview.current!, {
           format: imageFormat, dpi: imageDpi, filename: stem, layout: imageLayout,
         }, controller.signal, progress);
         if (images.length === 1) {
@@ -481,7 +483,7 @@ export function App() {
           filename = `${stem}.zip`;
         }
       } else {
-        blob = await inWorker({ groups, sources: exportSources, imageLayout, imageQuality, name: stem, zip });
+        blob = await inWorker({ groups, sources: exportSources, imageLayout, imageQuality, name: stem, zip, pageNumbers: numbers });
       }
       if (activeJob.current !== job) return;
       finishDownload(blob, filename);
@@ -701,7 +703,7 @@ export function App() {
               </label>
               <label className="field">{text.exportPages}
                 <span className="select-field">
-                  <select value={scope} onChange={(event) => setScope(event.target.value as Scope)}>
+                  <select value={scope} onChange={(event) => setScope(event.target.value as ExportScope)}>
                     <option value="all">{text.allPages}</option>
                     <option value="selected">{text.chosenPages(selectedPages.length)}</option>
                     <option value="ranges">{text.enterRanges}</option>
@@ -737,6 +739,8 @@ export function App() {
               </label>}
               {hasImages && <ImageExportSettings text={text} layout={imageLayout} quality={imageQuality}
                 showQuality={!imageFormat} onLayoutChange={setImageLayout} onQualityChange={setImageQuality} />}
+              {!imageFormat && pages.length > 0 && <PageNumberSettings text={text} options={numbering} canPreview={canExport}
+                onChange={setNumbering} onPreview={previewPageNumbers} />}
             </fieldset>
             {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
             <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {imageFormat ? text.downloadImages : format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
@@ -798,6 +802,18 @@ export function App() {
         <div className="dialog-actions preview-navigation">
           <button type="button" className="button secondary" disabled={previewIndex === 0} onClick={() => setPreviewId(pages[previewIndex - 1].id)}><ArrowUp size={16} /> {text.previousPage}</button>
           <button type="button" className="button secondary" disabled={previewIndex === pages.length - 1} onClick={() => setPreviewId(pages[previewIndex + 1].id)}>{text.nextPage} <ArrowDown size={16} /></button>
+        </div>
+      </Dialog>}
+      {numberPreview && <Dialog closeLabel={text.close} title={text.numberPreviewTitle(numberPreview.index + 1, numberPreview.pages.length)}
+        close={() => setNumberPreview(undefined)}>
+        <PagePreview key={numberPreview.index} page={numberPreview.pages[numberPreview.index]}
+          source={sources.get(numberPreview.pages[numberPreview.index].sourceId)!} renderer={preview.current!}
+          unavailableLabel={text.unavailablePreview} imageLayout={imageLayout} pageNumber={numberPreview.numbers[numberPreview.index]} large />
+        <div className="dialog-actions preview-navigation">
+          <button type="button" className="button secondary" disabled={numberPreview.index === 0}
+            onClick={() => setNumberPreview({ ...numberPreview, index: numberPreview.index - 1 })}><ArrowUp size={16} /> {text.previousPage}</button>
+          <button type="button" className="button secondary" disabled={numberPreview.index === numberPreview.pages.length - 1}
+            onClick={() => setNumberPreview({ ...numberPreview, index: numberPreview.index + 1 })}>{text.nextPage} <ArrowDown size={16} /></button>
         </div>
       </Dialog>}
     </div>

@@ -28,11 +28,14 @@ export async function drawImagePage(
     if (!context) throw new WorkspaceError('imageCanvas');
     context.fillStyle = '#fff';
     context.fillRect(0, 0, width, height);
+    context.save();
     context.scale(width / page.width, height / page.height);
     context.beginPath();
     context.rect(visible.x, visible.y, visible.width, visible.height);
     context.clip();
     paintImage(context, bitmap, rotation, image);
+    context.restore();
+    return page;
   } finally {
     bitmap.close();
   }

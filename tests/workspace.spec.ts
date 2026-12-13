@@ -66,6 +66,64 @@ test('exports a selected page as PNG and a page range as a JPG ZIP while offline
   expect(requests).toEqual([]);
 });
 
+test('previews and stamps selectable numbers in final order on portrait and rotated pages', async ({ context, page }) => {
+  const fixture = await PDFDocument.create();
+  const font = await fixture.embedFont(StandardFonts.Helvetica);
+  for (const word of ['First', 'Second', 'Third']) {
+    fixture.addPage([240, 360]).drawText(word, { x: 24, y: 250, font });
+  }
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await context.setOffline(true);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'source.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await fixture.save()),
+  });
+  await page.getByRole('button', { name: 'Move page 2 earlier' }).click();
+  await page.getByRole('button', { name: 'Rotate page 1' }).click();
+  await page.getByRole('checkbox', { name: 'Add page numbers' }).check();
+  await page.getByLabel('Number position').selectOption('bottom-right');
+  await page.getByRole('spinbutton', { name: 'Starting number' }).fill('7');
+  await page.getByRole('textbox', { name: /^Output pages to number/ }).fill('1, 3');
+  await page.getByRole('button', { name: 'Preview page numbers' }).click();
+  const dialog = page.getByRole('dialog');
+  const canvas = dialog.locator('canvas:visible');
+  await expect(canvas).toHaveCount(1);
+  const landscape = await canvas.evaluate((element: HTMLCanvasElement) => {
+    const startX = Math.floor(element.width * 0.85);
+    const startY = Math.floor(element.height * 0.82);
+    const pixels = element.getContext('2d')!.getImageData(startX, startY, element.width - startX, element.height - startY).data;
+    return element.width > element.height && pixels.some((value, index) => index % 4 === 0 && value < 128);
+  });
+  expect(landscape).toBeTruthy();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await page.getByRole('button', { name: 'Next page' }).click();
+  await expect(dialog).toHaveAccessibleName('Output page 3 of 3');
+  await expect(canvas).toHaveCount(1);
+  expect(await canvas.evaluate((element: HTMLCanvasElement) => element.height > element.width)).toBeTruthy();
+  await page.keyboard.press('Escape');
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const rendered = getDocument({ data: new Uint8Array(await downloadedBytes(await pending)), useSystemFonts: true });
+  try {
+    const output = await rendered.promise;
+    expect(output.numPages).toBe(3);
+    for (const [index, expected] of [['Second', '7'], ['First'], ['Third', '8']].entries()) {
+      const pdfPage = await output.getPage(index + 1);
+      const glyphs = (await pdfPage.getTextContent()).items.flatMap((item) => 'str' in item && item.str ? [item] : []);
+      expect(glyphs.map((item) => item.str)).toEqual(expected);
+      if (expected.length === 2) {
+        const viewport = pdfPage.getViewport({ scale: 1 });
+        const [x, y] = viewport.convertToViewportPoint(glyphs[1].transform[4], glyphs[1].transform[5]);
+        expect(x).toBeGreaterThan(viewport.width * 0.85);
+        expect(y).toBeGreaterThan(viewport.height * 0.9);
+      }
+    }
+  } finally {
+    await rendered.destroy();
+  }
+});
+
 test('merges a PDF and an image offline and clears the session', async ({ context, page }) => {
   const response = await page.goto('/', { waitUntil: 'networkidle' });
   expect(response?.headers()['content-security-policy']).toContain("connect-src 'none'");

@@ -80,6 +80,7 @@ export class PdfPreview {
     signal.addEventListener('abort', cancel, { once: true });
     try {
       await render.promise;
+      return { width: natural.width / page.userUnit, height: natural.height / page.userUnit };
     } finally {
       signal.removeEventListener('abort', cancel);
       page.cleanup();

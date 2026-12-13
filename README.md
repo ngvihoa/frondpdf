@@ -15,6 +15,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 - **Split or extract pages.** Export every page, a selection, or a range such as `1–3, 7`. Download one PDF or a ZIP containing separate PDFs.
 - **Make PDFs from images.** Set the paper size, orientation, margins, and placement. Choose full resolution or compress your image pages, then check the download size.
 - **Export pages as images.** Choose PNG or JPG and a resolution. Download one page as an image or multiple pages as a ZIP in workspace order.
+- **Number PDF pages.** Choose a position, starting number, and output page range. Preview the placement before downloading.
 
 ## How it works
 

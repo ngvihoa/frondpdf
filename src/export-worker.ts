@@ -1,9 +1,10 @@
 import { zipSync } from 'fflate';
-import { degrees, PDFDocument, type PDFPage } from 'pdf-lib';
+import { degrees, PDFDocument, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib';
 import type { PageRef, SourceFile } from './pages';
 import type { ErrorCode } from './locale';
 import { WorkspaceError } from './workspace-error';
 import { imagePresets, imageRasterSize, layoutImage, paintImage, type ImageLayoutOptions, type ImageQuality } from './image-layout';
+import { placePageNumber, type PageNumber } from './page-numbering';
 
 export interface PdfExportRequest {
   groups: PageRef[][];
@@ -12,6 +13,7 @@ export interface PdfExportRequest {
   imageQuality: ImageQuality;
   name: string;
   zip: boolean;
+  pageNumbers?: (PageNumber | undefined)[];
 }
 
 export type ExportRequest = PdfExportRequest | { images: File[] };
@@ -57,9 +59,32 @@ async function addImage(output: PDFDocument, source: SourceFile, angle: number, 
       ...visible,
       y: layout.page.height - visible.y - visible.height,
     });
+    return page;
   } finally {
     bitmap.close();
   }
+}
+
+function stampPageNumber(page: PDFPage, font: PDFFont, number: PageNumber) {
+  const media = page.getMediaBox();
+  const crop = page.getCropBox();
+  const left = Math.max(media.x, crop.x);
+  const bottom = Math.max(media.y, crop.y);
+  const width = Math.min(media.x + media.width, crop.x + crop.width) - left;
+  const height = Math.min(media.y + media.height, crop.y + crop.height) - bottom;
+  const bounds = width > 0 && height > 0 ? { x: left, y: bottom, width, height } : media;
+  const angle = ((page.getRotation().angle % 360) + 360) % 360;
+  const sideways = angle === 90 || angle === 270;
+  const placement = placePageNumber(number, sideways ? bounds.height : bounds.width, sideways ? bounds.width : bounds.height);
+  const { x, y, size } = placement;
+  let origin: [number, number];
+  switch (angle) {
+    case 90: origin = [bounds.width - y, x]; break;
+    case 180: origin = [bounds.width - x, bounds.height - y]; break;
+    case 270: origin = [y, bounds.height - x]; break;
+    default: origin = [x, y];
+  }
+  page.drawText(number.label, { font, size, x: bounds.x + origin[0], y: bounds.y + origin[1], rotate: degrees(angle) });
 }
 
 self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
@@ -72,7 +97,7 @@ self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
       send({ type: 'complete', blob: new Blob([new Uint8Array(zip)], { type: 'application/zip' }) });
       return;
     }
-    const { groups, sources, imageLayout, imageQuality, name, zip } = data;
+    const { groups, sources, imageLayout, imageQuality, name, zip, pageNumbers } = data;
     const sourceById = new Map(sources.map((source) => [source.id, source]));
     const pdfById = new Map<string, PDFDocument>();
     const total = groups.reduce((sum, group) => sum + group.length, 0);
@@ -82,6 +107,7 @@ self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
 
     for (const [groupIndex, group] of groups.entries()) {
       const output = await PDFDocument.create();
+      let numberFont: PDFFont | undefined;
       const copiedPages = new Map<string, PDFPage>();
       const referencesBySource = new Map<string, PageRef[]>();
       for (const page of group) {
@@ -103,11 +129,17 @@ self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
 
       for (const reference of group) {
         const copy = copiedPages.get(reference.id);
+        let page: PDFPage;
         if (copy) {
           copy.setRotation(degrees((copy.getRotation().angle + reference.rotation) % 360));
-          output.addPage(copy);
+          page = output.addPage(copy);
         } else {
-          await addImage(output, sourceById.get(reference.sourceId)!, reference.rotation, imageLayout, imageQuality);
+          page = await addImage(output, sourceById.get(reference.sourceId)!, reference.rotation, imageLayout, imageQuality);
+        }
+        const number = pageNumbers?.[completed];
+        if (number) {
+          numberFont ??= await output.embedFont(StandardFonts.Helvetica);
+          stampPageNumber(page, numberFont, number);
         }
         send({ type: 'progress', completed: ++completed, total });
       }
