@@ -9,7 +9,8 @@ import type { PdfPreview } from './pdf-preview';
 import { fileKind, filenameStem, parseRanges, type PageRef } from './pages';
 import { defaultImageLayout, imageLayoutError, type ImageLayoutOptions, type ImageQuality } from './image-layout';
 import { ImageExportSettings } from './ImageExportSettings';
-import type { ExportRequest, ExportResponse } from './export-worker';
+import type { ExportRequest } from './export-worker';
+import { exportPageImages, runExportWorker, type ImageFormat } from './image-export';
 import { copy, localeFromPath, localePaths, type Copy, type ErrorCode, type Locale } from './locale';
 import { seoFor } from './seo';
 import { WorkspaceError } from './workspace-error';
@@ -17,6 +18,7 @@ import { cleanupExpiredDrafts, LocalDraft, type DraftSource } from './local-draf
 
 type Mode = 'workspace' | 'extract' | 'images';
 type Scope = 'all' | 'selected' | 'ranges';
+type ExportFormat = 'pdf' | 'zip' | ImageFormat;
 type Entry = DraftSource;
 type History = { pages: PageRef[]; past: PageRef[][]; future: PageRef[][] };
 type Message = (text: Copy) => string;
@@ -28,7 +30,8 @@ type DraftWorkspace = {
   selected: string[];
   scope: Scope;
   ranges: string;
-  format: 'pdf' | 'zip';
+  format: ExportFormat;
+  imageDpi?: number;
   name: string;
   imageLayout: ImageLayoutOptions;
   imageQuality: ImageQuality;
@@ -38,6 +41,8 @@ const EMPTY: History = { pages: [], past: [], future: [] };
 const FILE_LIMIT = 60 * 1024 * 1024;
 const SESSION_LIMIT = 150 * 1024 * 1024;
 const PAGE_LIMIT = 600;
+const IMAGE_DPI_OPTIONS = [72, 150, 300];
+const DEFAULT_IMAGE_DPI = 150;
 const PAGE_DRAG = 'application/x-frondpdf-page';
 
 const options = [
@@ -77,7 +82,8 @@ export function App() {
   const [selected, setSelected] = useState(new Set<string>());
   const [scope, setScope] = useState<Scope>('all');
   const [ranges, setRanges] = useState('');
-  const [format, setFormat] = useState<'pdf' | 'zip'>('pdf');
+  const [format, setFormat] = useState<ExportFormat>('pdf');
+  const [imageDpi, setImageDpi] = useState(DEFAULT_IMAGE_DPI);
   const [imageLayout, setImageLayout] = useState(defaultImageLayout);
   const [imageQuality, setImageQuality] = useState<ImageQuality>('full');
   const [name, setName] = useState('frondpdf');
@@ -112,6 +118,7 @@ export function App() {
   const previewPage = pages.find((page) => page.id === previewId);
   const previewIndex = previewPage ? pages.indexOf(previewPage) : -1;
   const canExport = !busy && pages.length > 0 && (scope !== 'selected' || selectedPages.length > 0);
+  const imageFormat = format === 'png' || format === 'jpg' ? format : undefined;
   const draftMessage = draftStatus ? text.draftStatus[draftStatus] : undefined;
 
   function resetWorkspace() {
@@ -132,6 +139,7 @@ export function App() {
     setScope('all');
     setRanges('');
     setFormat('pdf');
+    setImageDpi(DEFAULT_IMAGE_DPI);
     setImageLayout(defaultImageLayout);
     setImageQuality('full');
     setName('frondpdf');
@@ -179,6 +187,7 @@ export function App() {
         setScope(workspace.scope);
         setRanges(workspace.ranges);
         setFormat(workspace.format);
+        setImageDpi(workspace.imageDpi ?? DEFAULT_IMAGE_DPI);
         setName(workspace.name);
         setImageLayout(workspace.imageLayout);
         setImageQuality(workspace.imageQuality);
@@ -197,7 +206,7 @@ export function App() {
     setDraftStatus('saving');
     let active = true;
     const timer = window.setTimeout(() => {
-      const snapshot = { history, mode, selected: [...selected], scope, ranges, format, name, imageLayout, imageQuality };
+      const snapshot = { history, mode, selected: [...selected], scope, ranges, format, name, imageLayout, imageQuality, imageDpi };
       void draft.save(snapshot, [...sources.values()]).then(
         () => { if (active) setDraftStatus('saved'); },
         () => { if (active) setDraftStatus('failed'); },
@@ -207,7 +216,7 @@ export function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, name, imageLayout, imageQuality, sources]);
+  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, name, imageLayout, imageQuality, imageDpi, sources]);
 
   async function changeDraft(enabled: boolean, clearWorkspace = false) {
     if (changingDraft) return;
@@ -401,12 +410,12 @@ export function App() {
     }, 30_000);
   }
 
-  function exportPdf(event: FormEvent<HTMLFormElement>) {
+  async function exportWorkspace(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!toolsReady || activeJob.current || !canExport) return;
     setFeedback(undefined);
     const zip = format === 'zip';
-    const stem = filenameStem(name);
+    const stem = filenameStem(imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name);
     let groups: PageRef[][];
     try {
       if (scope === 'ranges') {
@@ -439,40 +448,54 @@ export function App() {
       setFeedback({ error: true, message: (labels) => labels.errors[layoutError] });
       return;
     }
-    const request: ExportRequest = { groups, sources: exportSources, imageLayout, imageQuality, name: stem, zip };
-    let worker: Worker;
-    try {
-      worker = new toolkit.ExportWorker();
-    } catch {
-      setFeedback({ error: true, message: (labels) => labels.errors.startExport });
-      return;
-    }
-    const job: ActiveJob = { kind: 'export', cancel: () => worker.terminate() };
+    const controller = new AbortController();
+    const job: ActiveJob = { kind: 'export', cancel: () => controller.abort() };
     activeJob.current = job;
     setBusy({ message: (labels) => labels.building });
 
-    function finish(result: Feedback) {
-      worker.terminate();
-      activeJob.current = null;
-      setBusy(undefined);
-      setFeedback(result);
-    }
-
-    worker.onmessage = ({ data }: MessageEvent<ExportResponse>) => {
-      if (activeJob.current !== job) return;
-      if (data.type === 'progress') {
-        setBusy({ message: (labels) => data.completed === data.total ? labels.packaging : labels.progress(data.completed, data.total) });
-      } else if (data.type === 'complete') {
-        finishDownload(data.blob, `${stem}.${format}`);
-        finish({ message: (labels) => labels.success(data.blob.size) });
-      } else {
-        finish({ error: true, message: (labels) => labels.errors[data.code] });
+    const progress = (completed: number, total: number) => {
+      if (activeJob.current === job) {
+        setBusy({ message: (labels) => completed === total ? labels.packaging : labels.progress(completed, total) });
       }
     };
-    worker.onerror = () => {
-      if (activeJob.current === job) finish({ error: true, message: (labels) => labels.errors.startExport });
+    const inWorker = (request: ExportRequest) => {
+      let worker: Worker;
+      try {
+        worker = new toolkit.ExportWorker();
+      } catch {
+        throw new WorkspaceError('startExport');
+      }
+      return runExportWorker(worker, request, controller.signal, progress);
     };
-    worker.postMessage(request);
+    try {
+      let filename = `${stem}.${format}`;
+      let blob: Blob;
+      if (imageFormat) {
+        const images = await exportPageImages(groups.flat(), sources, preview.current!, {
+          format: imageFormat, dpi: imageDpi, filename: stem, layout: imageLayout,
+        }, controller.signal, progress);
+        if (images.length === 1) {
+          [blob] = images;
+        } else {
+          blob = await inWorker({ images });
+          filename = `${stem}.zip`;
+        }
+      } else {
+        blob = await inWorker({ groups, sources: exportSources, imageLayout, imageQuality, name: stem, zip });
+      }
+      if (activeJob.current !== job) return;
+      finishDownload(blob, filename);
+      setFeedback({ message: (labels) => labels.success(blob.size) });
+    } catch (error) {
+      if (activeJob.current !== job) return;
+      const code = error instanceof WorkspaceError ? error.code : 'exportFailed';
+      setFeedback({ error: true, message: (labels) => labels.errors[code] });
+    } finally {
+      if (activeJob.current === job) {
+        activeJob.current = null;
+        setBusy(undefined);
+      }
+    }
   }
 
   return (
@@ -669,12 +692,12 @@ export function App() {
         <aside className="export-panel" aria-labelledby="export-title">
           <div className="export-heading">
             <span className="export-symbol"><Download size={20} /></span>
-            <div><h2 id="export-title">{text.exportTitle}</h2><p>{text.exportSubtitle}</p></div>
+            <div><h2 id="export-title">{imageFormat ? text.exportImagesTitle : text.exportTitle}</h2><p>{text.exportSubtitle}</p></div>
           </div>
-          <form onSubmit={exportPdf} noValidate>
+          <form onSubmit={exportWorkspace} noValidate>
             <fieldset disabled={Boolean(busy)}>
               <label className="field">{text.filename}
-                <span className="filename-field"><input value={name} maxLength={124} onChange={(event) => setName(event.target.value)} /><span>.{format}</span></span>
+                <span className="filename-field"><input value={name} maxLength={124} onChange={(event) => setName(event.target.value)} />{!imageFormat && <span>.{format}</span>}</span>
               </label>
               <label className="field">{text.exportPages}
                 <span className="select-field">
@@ -694,18 +717,29 @@ export function App() {
               )}
               <label className="field">{text.format}
                 <span className="select-field">
-                  <select value={format} onChange={(event) => setFormat(event.target.value as 'pdf' | 'zip')}>
+                  <select value={format} onChange={(event) => setFormat(event.target.value as ExportFormat)}>
                     <option value="pdf">{text.singlePdf}</option>
                     <option value="zip">{scope === 'ranges' ? text.zipGroups : text.zipPages}</option>
+                    <option value="png">PNG</option>
+                    <option value="jpg">JPG</option>
                   </select>
                   <ChevronDown size={16} />
                 </span>
               </label>
+              {imageFormat && <label className="field">{text.imageResolution}
+                <span className="select-field">
+                  <select value={imageDpi} onChange={(event) => setImageDpi(Number(event.target.value))}>
+                    {IMAGE_DPI_OPTIONS.map((dpi) => <option key={dpi} value={dpi}>{dpi} DPI</option>)}
+                  </select>
+                  <ChevronDown size={16} />
+                </span>
+                <small>{text.multipleImagesZip}</small>
+              </label>}
               {hasImages && <ImageExportSettings text={text} layout={imageLayout} quality={imageQuality}
-                onLayoutChange={setImageLayout} onQualityChange={setImageQuality} />}
+                showQuality={!imageFormat} onLayoutChange={setImageLayout} onQualityChange={setImageQuality} />}
             </fieldset>
             {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
-            <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
+            <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {imageFormat ? text.downloadImages : format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
             {busy && <p className="export-progress" role="status">{busy.message(text)}</p>}
             {busy && activeJob.current?.kind === 'export' && (
               <button className="text-button cancel-export" type="button" onClick={() => {

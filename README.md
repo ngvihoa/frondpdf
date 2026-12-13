@@ -14,6 +14,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 - **Organize pages.** Preview, reorder, rotate, and remove pages. Sort images by filename with numbers in order, or undo and redo changes before export.
 - **Split or extract pages.** Export every page, a selection, or a range such as `1–3, 7`. Download one PDF or a ZIP containing separate PDFs.
 - **Make PDFs from images.** Set the paper size, orientation, margins, and placement. Choose full resolution or compress your image pages, then check the download size.
+- **Export pages as images.** Choose PNG or JPG and a resolution. Download one page as an image or multiple pages as a ZIP in workspace order.
 
 ## How it works
 
