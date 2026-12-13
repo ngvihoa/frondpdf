@@ -1,6 +1,6 @@
 import { expect, test, type Download } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { PDFDocument, StandardFonts } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts } from 'pdf-lib';
 
 async function pdfFixture() {
   const pdf = await PDFDocument.create();
@@ -142,6 +142,79 @@ test('converts an image to A4 at mobile width', async ({ page }) => {
   expect(pdf.getPageCount()).toBe(1);
   expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.28);
   expect(pdf.getPage(0).getHeight()).toBeCloseTo(841.89);
+});
+
+test('compresses image pages offline while preserving custom layout and source PDF pages', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await context.setOffline(true);
+  const files = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1800;
+    canvas.height = 2400;
+    const ctx = canvas.getContext('2d')!;
+    const raster = ctx.createImageData(canvas.width, canvas.height);
+    let state = 12345;
+    for (let i = 0; i < raster.data.length; i += 4) {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      const value = 192 + (state >>> 26);
+      raster.data.set([value, value, value, 255], i);
+    }
+    ctx.putImageData(raster, 0, 0);
+    const scan = canvas.toDataURL('image/jpeg', .98).split(',')[1];
+    canvas.width = 500;
+    canvas.height = 600;
+    ctx.fillStyle = '#d22828';
+    ctx.fillRect(120, 130, 260, 340);
+    return { scan, transparent: canvas.toDataURL('image/png').split(',')[1] };
+  });
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(files.scan, 'base64') },
+    { name: 'overlay.png', mimeType: 'image/png', buffer: Buffer.from(files.transparent, 'base64') },
+    { name: 'original.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() },
+  ]);
+  await expect(page.locator('.page-card')).toHaveCount(4);
+
+  await page.getByLabel('Image page size').selectOption('custom');
+  await page.getByLabel('Width (mm)').fill('100');
+  await page.getByLabel('Height (mm)').fill('160');
+  await page.getByLabel('Orientation').selectOption('landscape');
+  await page.getByLabel('Margins (mm)').fill('50');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  await expect(page.getByRole('alert')).toContainText('leave space for an image');
+  await page.getByLabel('Margins (mm)').fill('10');
+  await page.getByLabel('Image placement').selectOption('cover');
+
+  await page.getByRole('button', { name: 'Preview page 1' }).click();
+  const canvas = page.getByRole('dialog').locator('canvas:visible');
+  await expect(canvas).toHaveCount(1);
+  const preview = await canvas.evaluate((element: HTMLCanvasElement) => ({
+    aspect: element.width / element.height,
+    margin: Array.from(element.getContext('2d')!.getImageData(0, 0, 1, 1).data),
+  }));
+  expect(preview.aspect).toBeCloseTo(1.6);
+  expect(preview.margin).toEqual([255, 255, 255, 255]);
+  await page.keyboard.press('Escape');
+
+  async function exportBytes() {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download PDF' }).click();
+    return downloadedBytes(await pending);
+  }
+
+  const full = await exportBytes();
+  await page.getByLabel('Image quality').selectOption('small');
+  const compressed = await exportBytes();
+  expect(compressed.length).toBeLessThan(full.length * 0.7);
+  await expect(page.getByRole('status')).toContainText('Download size:');
+
+  const pdf = await PDFDocument.load(compressed);
+  expect(pdf.getPageCount()).toBe(4);
+  expect(pdf.getPage(0).getWidth()).toBeCloseTo(160 * 72 / 25.4);
+  expect(pdf.getPage(0).getHeight()).toBeCloseTo(100 * 72 / 25.4);
+  expect(pdf.getPage(2).getSize()).toEqual({ width: 201, height: 320 });
+  const xObjects = pdf.getPage(1).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+  const image = xObjects.lookup(xObjects.keys()[0], PDFRawStream);
+  expect(image.dict.has(PDFName.of('SMask'))).toBeTruthy();
 });
 
 test('switches languages offline without losing work or leaving stale messages', async ({ context, page }) => {

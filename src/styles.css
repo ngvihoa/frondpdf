@@ -197,19 +197,23 @@ h1, h2, h3, p { margin: 0; }
 .export-panel fieldset { display: grid; min-width: 0; gap: 15px; margin: 0; padding: 0; border: 0; }
 .field { display: grid; gap: 7px; min-width: 0; font-weight: 650; font-size: .875rem; }
 .field small { font-size: .75rem; color: var(--muted); line-height: 1.4; font-weight: 400; }
-.filename-field, .select-field, .field textarea {
+.filename-field, .select-field, .field textarea, .field input[type="number"] {
   display: flex; align-items: center; min-height: 41px; min-width: 0;
   border: 1px solid #ded9e9; border-radius: 8px; color: var(--ink); background: #fff; font-weight: 400;
 }
 .filename-field:focus-within, .select-field:focus-within { outline: 2px solid var(--purple); outline-offset: 1px; }
 .filename-field input, .select-field select { min-width: 0; width: 100%; border: 0; background: transparent; color: inherit; outline: none; }
 .filename-field input:focus-visible, .select-field select:focus-visible { outline: none; }
-.filename-field input, .select-field select, .field textarea { padding: 9px 10px; }
+.filename-field input, .select-field select, .field textarea, .field input[type="number"] { padding: 9px 10px; }
 .filename-field span { padding-right: 10px; color: var(--muted); }
 .select-field { position: relative; }
 .select-field select { appearance: none; padding-right: 26px; cursor: pointer; min-height: 39px; }
 .select-field svg { position: absolute; right: 9px; pointer-events: none; color: var(--muted); }
 .field textarea { resize: vertical; width: 100%; }
+.image-export-settings { display: grid; gap: 13px; padding-top: 14px; border-top: 1px solid var(--border); }
+.image-settings-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+.image-settings-row .field { grid-template-rows: auto 1fr; }
+.image-settings-hint { color: var(--muted); font-size: .75rem; line-height: 1.45; }
 .download-button { width: 100%; margin-top: 19px; }
 .export-privacy { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: .75rem; margin-top: 15px; }
 .export-notice, .export-progress { color: var(--muted); font-size: .8125rem; line-height: 1.5; margin-top: 12px; }

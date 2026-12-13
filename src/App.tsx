@@ -6,7 +6,9 @@ import {
 } from 'lucide-react';
 import { PagePreview } from './PagePreview';
 import type { PdfPreview } from './pdf-preview';
-import { fileKind, filenameStem, parseRanges, type PageRef, type PaperSize, type SourceFile } from './pages';
+import { fileKind, filenameStem, parseRanges, type PageRef, type SourceFile } from './pages';
+import { defaultImageLayout, imageLayoutError, type ImageQuality } from './image-layout';
+import { ImageExportSettings } from './ImageExportSettings';
 import type { ExportRequest, ExportResponse } from './export-worker';
 import { copy, localeFromPath, localePaths, type Copy, type ErrorCode, type Locale } from './locale';
 import { seoFor } from './seo';
@@ -64,7 +66,8 @@ export function App() {
   const [scope, setScope] = useState<Scope>('all');
   const [ranges, setRanges] = useState('');
   const [format, setFormat] = useState<'pdf' | 'zip'>('pdf');
-  const [paper, setPaper] = useState<PaperSize>('original');
+  const [imageLayout, setImageLayout] = useState(defaultImageLayout);
+  const [imageQuality, setImageQuality] = useState<ImageQuality>('full');
   const [name, setName] = useState('frondpdf');
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState<{ message: Message }>();
@@ -108,7 +111,8 @@ export function App() {
     setScope('all');
     setRanges('');
     setFormat('pdf');
-    setPaper('original');
+    setImageLayout(defaultImageLayout);
+    setImageQuality('full');
     setName('frondpdf');
     setFeedback(undefined);
     setFileHover(false);
@@ -170,7 +174,7 @@ export function App() {
     setMode(next);
     setScope(next === 'extract' ? (selectedPages.length ? 'selected' : 'ranges') : 'all');
     setFormat('pdf');
-    if (next === 'images') setPaper('a4');
+    if (next === 'images') setImageLayout((layout) => layout.paper === 'original' ? { ...layout, paper: 'a4' } : layout);
     setFeedback(undefined);
   }
 
@@ -318,7 +322,13 @@ export function App() {
     }
 
     const ids = new Set(groups.flat().map((page) => page.sourceId));
-    const request: ExportRequest = { groups, sources: [...ids].map((id) => sources.get(id)!), paper, name: stem, zip };
+    const exportSources = [...ids].map((id) => sources.get(id)!);
+    const layoutError = exportSources.some((source) => source.kind !== 'pdf') ? imageLayoutError(imageLayout) : undefined;
+    if (layoutError) {
+      setFeedback({ error: true, message: (labels) => labels.errors[layoutError] });
+      return;
+    }
+    const request: ExportRequest = { groups, sources: exportSources, imageLayout, imageQuality, name: stem, zip };
     let worker: Worker;
     try {
       worker = new toolkit.ExportWorker();
@@ -343,7 +353,7 @@ export function App() {
         setBusy({ message: (labels) => data.completed === data.total ? labels.packaging : labels.progress(data.completed, data.total) });
       } else if (data.type === 'complete') {
         finishDownload(data.blob, `${stem}.${format}`);
-        finish({ message: (labels) => labels.success });
+        finish({ message: (labels) => labels.success(data.blob.size) });
       } else {
         finish({ error: true, message: (labels) => labels.errors[data.code] });
       }
@@ -507,7 +517,8 @@ export function App() {
                           ><GripVertical size={17} /></span>
                         </div>
                         <button type="button" className="thumbnail-button" aria-label={text.previewPage(index + 1)} onClick={() => setPreviewId(page.id)}>
-                          <PagePreview page={page} source={source} renderer={preview.current!} unavailableLabel={text.unavailablePreview} />
+                          <PagePreview page={page} source={source} renderer={preview.current!} unavailableLabel={text.unavailablePreview}
+                            imageLayout={source.kind === 'pdf' ? undefined : imageLayout} />
                         </button>
                         <div className="page-caption" title={source.file.name}>{source.file.name}</div>
                         <div className="page-actions">
@@ -532,7 +543,7 @@ export function App() {
             <span className="export-symbol"><Download size={20} /></span>
             <div><h2 id="export-title">{text.exportTitle}</h2><p>{text.exportSubtitle}</p></div>
           </div>
-          <form onSubmit={exportPdf}>
+          <form onSubmit={exportPdf} noValidate>
             <fieldset disabled={Boolean(busy)}>
               <label className="field">{text.filename}
                 <span className="filename-field"><input value={name} maxLength={124} onChange={(event) => setName(event.target.value)} /><span>.{format}</span></span>
@@ -562,11 +573,8 @@ export function App() {
                   <ChevronDown size={16} />
                 </span>
               </label>
-              {hasImages && <label className="field">{text.paper}
-                <span className="select-field"><select value={paper} onChange={(event) => setPaper(event.target.value as PaperSize)}>
-                  <option value="original">{text.originalSize}</option><option value="a4">A4</option>
-                </select><ChevronDown size={16} /></span>
-              </label>}
+              {hasImages && <ImageExportSettings text={text} layout={imageLayout} quality={imageQuality}
+                onLayoutChange={setImageLayout} onQualityChange={setImageQuality} />}
             </fieldset>
             {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
             <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
@@ -603,7 +611,8 @@ export function App() {
       </Dialog>}
 
       {previewPage && <Dialog closeLabel={text.close} title={text.previewPosition(previewIndex + 1, pages.length)} close={() => setPreviewId(undefined)}>
-        <PagePreview key={previewPage.id} page={previewPage} source={sources.get(previewPage.sourceId)!} renderer={preview.current!} unavailableLabel={text.unavailablePreview} large />
+        <PagePreview key={previewPage.id} page={previewPage} source={sources.get(previewPage.sourceId)!} renderer={preview.current!}
+          unavailableLabel={text.unavailablePreview} imageLayout={imageLayout} large />
         <div className="dialog-actions preview-navigation">
           <button type="button" className="button secondary" disabled={previewIndex === 0} onClick={() => setPreviewId(pages[previewIndex - 1].id)}><ArrowUp size={16} /> {text.previousPage}</button>
           <button type="button" className="button secondary" disabled={previewIndex === pages.length - 1} onClick={() => setPreviewId(pages[previewIndex + 1].id)}>{text.nextPage} <ArrowDown size={16} /></button>

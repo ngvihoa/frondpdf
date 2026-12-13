@@ -1,13 +1,15 @@
 import { zipSync } from 'fflate';
-import { degrees, PageSizes, PDFDocument, type PDFPage } from 'pdf-lib';
-import type { PageRef, PaperSize, SourceFile } from './pages';
+import { degrees, PDFDocument, type PDFPage } from 'pdf-lib';
+import type { PageRef, SourceFile } from './pages';
 import type { ErrorCode } from './locale';
 import { WorkspaceError } from './workspace-error';
+import { imagePresets, imageRasterSize, layoutImage, paintImage, type ImageLayoutOptions, type ImageQuality } from './image-layout';
 
 export interface ExportRequest {
   groups: PageRef[][];
   sources: SourceFile[];
-  paper: PaperSize;
+  imageLayout: ImageLayoutOptions;
+  imageQuality: ImageQuality;
   name: string;
   zip: boolean;
 }
@@ -19,32 +21,40 @@ export type ExportResponse =
 
 const IMAGE_PIXEL_LIMIT = 32_000_000;
 
-async function addImage(output: PDFDocument, source: SourceFile, angle: number, paper: PaperSize) {
+function isOpaque(context: OffscreenCanvasRenderingContext2D, width: number, height: number) {
+  // Scan in strips so a large image does not need another full-size pixel buffer.
+  for (let y = 0; y < height; y += 128) {
+    const { data } = context.getImageData(0, y, width, Math.min(128, height - y));
+    for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return false;
+  }
+  return true;
+}
+
+async function addImage(output: PDFDocument, source: SourceFile, angle: number, options: ImageLayoutOptions, quality: ImageQuality) {
   const bitmap = await createImageBitmap(source.file, { imageOrientation: 'from-image' });
   try {
     if (bitmap.width * bitmap.height > IMAGE_PIXEL_LIMIT) throw new WorkspaceError('imageLimit');
-    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
-    const context = canvas.getContext('2d');
+    const layout = layoutImage(bitmap, angle, options);
+    const { visible } = layout;
+    const { width, height } = imageRasterSize(layout, options, quality);
+    const canvas = new OffscreenCanvas(width, height);
+    const checkTransparency = source.kind === 'png' && quality !== 'full';
+    const context = canvas.getContext('2d', { willReadFrequently: checkTransparency });
     if (!context) throw new WorkspaceError('imageCanvas');
-    context.drawImage(bitmap, 0, 0);
-    const type = source.kind === 'jpeg' ? 'image/jpeg' : 'image/png';
-    const blob = await canvas.convertToBlob({ type, quality: 0.94 });
+    context.scale(width / visible.width, height / visible.height);
+    context.translate(-visible.x, -visible.y);
+    paintImage(context, bitmap, angle, layout.image);
+
+    const jpeg = source.kind === 'jpeg' || (checkTransparency && isOpaque(context, width, height));
+    const type = jpeg ? 'image/jpeg' : 'image/png';
+    const blob = await canvas.convertToBlob({ type, quality: imagePresets[quality].jpeg });
     const bytes = await blob.arrayBuffer();
-    const image = type === 'image/jpeg' ? await output.embedJpg(bytes) : await output.embedPng(bytes);
-    const naturalSize = image.scale(72 / 96);
-    const isSideways = angle % 180 !== 0;
-    const pageSize: [number, number] = paper === 'a4'
-      ? (isSideways ? [PageSizes.A4[1], PageSizes.A4[0]] : PageSizes.A4)
-      : [naturalSize.width, naturalSize.height];
-    const page = output.addPage(pageSize);
-    const margin = paper === 'a4' ? 24 : 0;
-    const fitted = image.scaleToFit(page.getWidth() - 2 * margin, page.getHeight() - 2 * margin);
+    const image = blob.type === 'image/jpeg' ? await output.embedJpg(bytes) : await output.embedPng(bytes);
+    const page = output.addPage([layout.page.width, layout.page.height]);
     page.drawImage(image, {
-      ...fitted,
-      x: (page.getWidth() - fitted.width) / 2,
-      y: (page.getHeight() - fitted.height) / 2,
+      ...visible,
+      y: layout.page.height - visible.y - visible.height,
     });
-    page.setRotation(degrees(angle));
   } finally {
     bitmap.close();
   }
@@ -53,7 +63,7 @@ async function addImage(output: PDFDocument, source: SourceFile, angle: number, 
 self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
   const send = (response: ExportResponse) => self.postMessage(response);
   try {
-    const { groups, sources, paper, name, zip } = data;
+    const { groups, sources, imageLayout, imageQuality, name, zip } = data;
     const sourceById = new Map(sources.map((source) => [source.id, source]));
     const pdfById = new Map<string, PDFDocument>();
     const total = groups.reduce((sum, group) => sum + group.length, 0);
@@ -88,7 +98,7 @@ self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
           copy.setRotation(degrees((copy.getRotation().angle + reference.rotation) % 360));
           output.addPage(copy);
         } else {
-          await addImage(output, sourceById.get(reference.sourceId)!, reference.rotation, paper);
+          await addImage(output, sourceById.get(reference.sourceId)!, reference.rotation, imageLayout, imageQuality);
         }
         send({ type: 'progress', completed: ++completed, total });
       }

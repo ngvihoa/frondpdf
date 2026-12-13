@@ -1,7 +1,6 @@
 import { WorkspaceError } from './workspace-error';
 
 export type FileKind = 'pdf' | 'jpeg' | 'png';
-export type PaperSize = 'original' | 'a4';
 
 export interface SourceFile {
   id: string;

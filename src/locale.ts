@@ -5,6 +5,12 @@ export function localeFromPath(path: string): Locale {
   return path === '/vi' || path.startsWith('/vi/') ? 'vi' : 'en';
 }
 
+function formatSize(bytes: number, locale: Locale) {
+  const divisor = bytes >= 1_000_000 ? 1_000_000 : bytes >= 1_000 ? 1_000 : 1;
+  const unit = divisor === 1_000_000 ? 'MB' : divisor === 1_000 ? 'KB' : 'B';
+  return `${new Intl.NumberFormat(locale, { maximumFractionDigits: 1 }).format(bytes / divisor)} ${unit}`;
+}
+
 const en = {
   tools: {
     workspace: ['Organize PDF', 'Merge and rearrange pages', 'Merge, split, and organize PDFs', 'Rearrange pages, combine documents, or turn images into PDFs. Your files stay in this tab.'],
@@ -64,6 +70,21 @@ const en = {
   zipPages: 'ZIP · One PDF per page',
   paper: 'Image page size',
   originalSize: 'Match image size',
+  customPaper: 'Custom size',
+  pageOrientation: 'Orientation',
+  portrait: 'Portrait',
+  landscape: 'Landscape',
+  paperWidth: 'Width (mm)',
+  paperHeight: 'Height (mm)',
+  paperMargin: 'Margins (mm)',
+  imageFit: 'Image placement',
+  fitInside: 'Fit within margins',
+  fillArea: 'Fill area (may crop)',
+  imageQuality: 'Image quality',
+  fullResolution: 'Full resolution',
+  balancedQuality: 'Balanced · 200 DPI',
+  smallQuality: 'Smaller file · 150 DPI',
+  layoutHint: 'These settings apply to image pages. Existing PDF pages keep their original size.',
   interactiveNotice: 'A source file contains a form or digital signature. Check the exported PDF, as these may change.',
   downloadZip: 'Download ZIP',
   downloadPdf: 'Download PDF',
@@ -91,7 +112,7 @@ const en = {
   packaging: 'Packaging your download…',
   progress: (completed: number, total: number) => `Processing ${completed} of ${total} pages…`,
   extraFiles: (count: number) => `${count} additional ${count === 1 ? 'file could' : 'files could'} not be added.`,
-  success: 'Your file is ready. Check your browser downloads.',
+  success: (bytes: number) => `Your file is ready. Download size: ${formatSize(bytes, 'en')}.`,
   exportCanceled: 'Export canceled.',
   errors: {
     fileLimit: 'This file exceeds the 60 MB limit.',
@@ -111,6 +132,8 @@ const en = {
     imageCanvas: 'Your browser could not create an image page.',
     noPages: 'There are no pages to export.',
     exportFailed: 'Could not create the file. Check the source files or try exporting fewer pages.',
+    paperDimensions: 'Enter a width and height between 25 and 1,000 mm.',
+    paperMargin: 'Enter margins of zero or more that leave space for an image.',
   },
 };
 
@@ -173,6 +196,21 @@ const vi: typeof en = {
   zipPages: 'ZIP · Mỗi trang một PDF',
   paper: 'Khổ trang ảnh',
   originalSize: 'Theo kích thước ảnh',
+  customPaper: 'Khổ tùy chỉnh',
+  pageOrientation: 'Hướng giấy',
+  portrait: 'Dọc',
+  landscape: 'Ngang',
+  paperWidth: 'Chiều rộng (mm)',
+  paperHeight: 'Chiều cao (mm)',
+  paperMargin: 'Lề (mm)',
+  imageFit: 'Cách đặt ảnh',
+  fitInside: 'Vừa trong lề',
+  fillArea: 'Lấp đầy (có thể cắt mép)',
+  imageQuality: 'Chất lượng ảnh',
+  fullResolution: 'Giữ độ phân giải',
+  balancedQuality: 'Cân bằng · 200 DPI',
+  smallQuality: 'Tệp nhẹ · 150 DPI',
+  layoutHint: 'Các tùy chọn này áp dụng cho trang ảnh. Trang PDF nguồn giữ nguyên khổ.',
   interactiveNotice: 'Tài liệu nguồn có biểu mẫu hoặc chữ ký số. Kiểm tra bản xuất vì những phần này có thể thay đổi.',
   downloadZip: 'Tải ZIP',
   downloadPdf: 'Tải PDF',
@@ -200,7 +238,7 @@ const vi: typeof en = {
   packaging: 'Đang đóng gói tệp…',
   progress: (completed, total) => `Đang xử lý ${completed}/${total} trang…`,
   extraFiles: (count) => `Còn ${count} tệp chưa được thêm.`,
-  success: 'Tệp đã được tạo. Kiểm tra mục tải xuống của trình duyệt.',
+  success: (bytes) => `Tệp đã được tạo. Dung lượng tải xuống: ${formatSize(bytes, 'vi')}.`,
   exportCanceled: 'Đã hủy xuất tệp.',
   errors: {
     fileLimit: 'Vượt giới hạn 60 MB mỗi tệp.',
@@ -220,6 +258,8 @@ const vi: typeof en = {
     imageCanvas: 'Trình duyệt không tạo được trang ảnh.',
     noPages: 'Chưa có trang để xuất.',
     exportFailed: 'Không thể tạo tệp. Kiểm tra tệp nguồn hoặc thử xuất ít trang hơn.',
+    paperDimensions: 'Nhập chiều rộng và chiều cao từ 25 đến 1.000 mm.',
+    paperMargin: 'Nhập lề từ 0 trở lên và chừa đủ chỗ cho ảnh.',
   },
 };
 
