@@ -37,7 +37,7 @@ h1, h2, h3, p { margin: 0; }
 }
 .topbar-inner { min-height: 72px; }
 .brand { display: flex; gap: 4px; align-items: center; font-size: 23px; font-weight: 750; letter-spacing: -.055em; }
-.brand > span:last-child { color: var(--purple); }
+.brand-pdf { color: var(--purple); }
 .brand-mark {
   width: 38px; height: 38px; display: grid; place-items: center; margin-right: 7px;
   color: #fff; border-radius: 11px; background: var(--purple);

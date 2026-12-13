@@ -1,5 +1,5 @@
 {
-  "name": "pdf-tool",
+  "name": "frondpdf",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,7 +10,7 @@
     "test": "playwright test"
   },
   "engines": { "node": "24.x" },
-  "description": "Gọn PDF, a browser-only PDF workspace",
+  "description": "FrondPDF, a browser-only PDF workspace",
   "dependencies": {
     "fflate": "0.8.4",
     "lucide-react": "1.91.0",

@@ -21,7 +21,7 @@ const EMPTY: History = { pages: [], past: [], future: [] };
 const FILE_LIMIT = 60 * 1024 * 1024;
 const SESSION_LIMIT = 150 * 1024 * 1024;
 const PAGE_LIMIT = 600;
-const PAGE_DRAG = 'application/x-gon-pdf-page';
+const PAGE_DRAG = 'application/x-frondpdf-page';
 
 const options = [
   { id: 'workspace', icon: Layers3, label: 'Sắp xếp PDF', description: 'Gộp, đổi thứ tự và xoay trang' },
@@ -326,7 +326,7 @@ export function App() {
     <div className="app-shell">
       <header className="topbar">
         <div className="topbar-inner">
-          <div className="brand"><span className="brand-mark"><FileText size={22} /></span> Gọn<span>PDF</span></div>
+          <div className="brand"><span className="brand-mark"><FileText size={22} /></span><span>Frond<span className="brand-pdf">PDF</span></span></div>
           <div className="top-actions">
             <span className="privacy-badge"><ShieldCheck size={16} /> Xử lý trên thiết bị</span>
             <button className="icon-button help-button" type="button" aria-label="Trợ giúp" onClick={() => setShowHelp(true)}><CircleHelp size={21} /></button>
@@ -531,7 +531,7 @@ export function App() {
         </aside>
       </main>
 
-      <footer className="site-footer"><span>Gọn PDF</span><button type="button" className="text-button" onClick={() => setShowHelp(true)}>Cách sử dụng</button></footer>
+      <footer className="site-footer"><span>FrondPDF</span><button type="button" className="text-button" onClick={() => setShowHelp(true)}>Cách sử dụng</button></footer>
 
       {showHelp && <Dialog title="Cách sử dụng" close={() => setShowHelp(false)}>
         <ol className="help-list">

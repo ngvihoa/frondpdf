@@ -1,6 +1,6 @@
-# Gọn PDF
+# FrondPDF
 
-Gọn PDF là công cụ web tiếng Việt để gộp, tách, sắp xếp và tạo PDF từ ảnh. Tài liệu được đọc và xử lý trong tab đang mở. Vercel chỉ phục vụ mã và tài nguyên tĩnh.
+[FrondPDF](https://frondpdf.vercel.app) là công cụ web tiếng Việt để gộp, tách, sắp xếp và tạo PDF từ ảnh. Tài liệu được đọc và xử lý trong tab đang mở. Vercel chỉ phục vụ mã và tài nguyên tĩnh.
 
 ## Phạm vi MVP
 
@@ -36,7 +36,7 @@ Có thể đặt biến `PDF_TOOL_BROWSER_CHANNEL` thành `chrome` hoặc `msedg
 
 ## Deploy lên Vercel
 
-Repo `ngvihoa/gon-pdf` được kết nối với dự án `gon-pdf` trong workspace `ngvihoas-projects`. Vercel nhận thay đổi trên nhánh `main` để build production.
+Repo `ngvihoa/frondpdf` được kết nối với dự án `frondpdf` trong workspace `ngvihoas-projects`. Vercel nhận thay đổi trên nhánh `main` để build production.
 
 Import repo vào Vercel với Root Directory trỏ đến thư mục chứa `package.json`, hoặc chạy `npx vercel --prod` từ thư mục dự án sau khi đăng nhập. File `vercel.json` chọn Vite, chạy `npm run build` và phục vụ `dist/`. Chọn Node.js 24 trong Project Settings nếu Vercel yêu cầu. Ứng dụng không cần biến môi trường, dịch vụ lưu trữ hoặc Vercel Functions.
 
