@@ -25,7 +25,7 @@ FrondPDF opens in English. Switch to [Tiếng Việt](https://frondpdf.vercel.ap
 
 ## Your files stay in the tab
 
-Once the app has loaded, you can disconnect from the network and still import, edit, and export. Refreshing, closing the tab, or clearing the session discards your workspace. Files you explicitly download are saved according to your browser settings.
+Once the app has loaded, you can disconnect from the network and still import, edit, and export. By default, reloading or closing the tab discards your workspace. In **Settings**, opt in to **Keep documents when reloading** to save an encrypted draft on this device. Use **Clear session** to remove the stored draft and clear the workspace. See [local draft storage](docs/architecture.md#optional-local-draft) for what happens when you close or restore a tab.
 
 ## Credits
 

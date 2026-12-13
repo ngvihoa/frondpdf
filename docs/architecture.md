@@ -14,11 +14,19 @@ The full-resolution preset retains available source pixels within the chosen cro
 
 ## Session data
 
-The app reads only files the user chooses and holds them in tab or worker memory for preview and export. It uses no browser storage, telemetry, upload API, or third-party CDN for document processing. The production [Content Security Policy](../vercel.json) includes `connect-src 'none'`.
+The app reads only files the user chooses and holds them in tab or worker memory for preview and export. By default, it does not write documents or workspace data to browser storage. It uses no telemetry, upload API, or third-party CDN for document processing. The production [Content Security Policy](../vercel.json) includes `connect-src 'none'`.
 
-Reloading, closing the tab, or clearing the session discards working data. A download creates a copy on the device. Browser extensions and syncing of the user's download directory are governed by the user's device and browser settings.
+Reloading or closing the tab discards the in-memory workspace by default. A download creates a copy on the device. Browser extensions and syncing of the user's download directory are governed by the user's device and browser settings.
 
 The workspace accepts unencrypted PDFs and JPG/PNG images. It limits source files to 60 MB per file and 150 MB per session, caps the page list at 600, and accepts images of up to 32 megapixels. ZIP range exports accept up to 50 groups and 600 output pages across those groups, including repeated pages. These limits help manage browser memory.
+
+## Optional local draft
+
+**Settings → Keep documents when reloading** is off by default. When enabled, the app stores the source documents, page order, edit history, and export settings in IndexedDB. Files and workspace metadata are encrypted with AES-GCM. The tab's key and draft ID are stored in `sessionStorage` so a regular reload can open the draft again. The app uses a Web Lock to keep another live tab from opening a draft even if the browser copied that tab's session storage.
+
+Wait for **Local draft saved** before reloading. Turning the setting off deletes the saved copy and retains the in-memory workspace. **Clear session** deletes both and turns off draft storage. Saved files and edits are local to this browser. Original and downloaded files are unaffected.
+
+Closing a tab usually discards its key, although browser session restoration can restore it. Closing cannot guarantee immediate deletion of the encrypted draft. Drafts expire 24 hours after the last successful save. On a later visit, FrondPDF removes expired drafts when the browser supports database enumeration and another live tab does not hold the draft lock. Browser storage controls can also remove the site's local data.
 
 ## Ideas under consideration
 

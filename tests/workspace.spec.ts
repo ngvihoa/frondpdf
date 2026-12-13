@@ -73,7 +73,163 @@ test('merges a PDF and an image offline and clears the session', async ({ contex
   await context.setOffline(false);
   await page.reload();
   await expect(page.locator('.page-card')).toHaveCount(0);
-  expect(await page.evaluate(() => ({ local: localStorage.length, session: sessionStorage.length }))).toEqual({ local: 0, session: 0 });
+  expect(await page.evaluate(async () => ({
+    local: localStorage.length, session: sessionStorage.length, databases: await indexedDB.databases(),
+  }))).toEqual({ local: 0, session: 0, databases: [] });
+});
+
+test('opt-in draft survives reload, is scoped to its tab, and can be removed', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  const toggle = dialog.getByRole('checkbox', { name: 'Keep documents when reloading' });
+  await expect(toggle).not.toBeChecked();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'private-draft.pdf', mimeType: 'application/pdf', buffer: await pdfFixture(),
+  });
+  await expect(page.locator('.page-card')).toHaveCount(2);
+  await page.getByRole('button', { name: 'Move page 2 earlier' }).click();
+  await page.getByRole('button', { name: 'Rotate page 1' }).click();
+  await page.getByRole('textbox', { name: 'File name' }).fill('My private export');
+  await expect(page.locator('.draft-status')).toHaveText('Local draft saved');
+
+  const storage = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const operation = indexedDB.open('frondpdf-drafts');
+      operation.onsuccess = () => resolve(operation.result);
+      operation.onerror = () => reject(operation.error);
+    });
+    try {
+      const read = (store: string) => new Promise<{ bytes: ArrayBuffer; iv: Uint8Array }[]>((resolve, reject) => {
+        const operation = db.transaction(store).objectStore(store).getAll();
+        operation.onsuccess = () => resolve(operation.result);
+        operation.onerror = () => reject(operation.error);
+      });
+      const [draft] = await read('drafts');
+      const [file] = await read('files');
+      const decoded = new TextDecoder();
+      return {
+        encryptedState: draft.iv.length === 12 && !decoded.decode(draft.bytes).includes('My private export'),
+        encryptedFile: file.iv.length === 12 && !decoded.decode(file.bytes).startsWith('%PDF-'),
+      };
+    } finally {
+      db.close();
+    }
+  });
+  expect(storage).toEqual({ encryptedState: true, encryptedFile: true });
+
+  const childPromise = context.waitForEvent('page');
+  await page.evaluate(() => window.open('/', '_blank'));
+  const child = await childPromise;
+  await expect(child.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+  await expect(child.locator('.page-card')).toHaveCount(0);
+  await child.close();
+
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.locator('.page-card')).toHaveCount(2);
+  await expect(page.getByRole('textbox', { name: 'File name' })).toHaveValue('My private export');
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  const output = await PDFDocument.load(await downloadedBytes(await pending));
+  expect(output.getPage(0).getWidth()).toBe(202);
+  expect(output.getPage(0).getRotation().angle).toBe(90);
+
+  await page.getByRole('button', { name: 'Settings' }).click();
+  await toggle.click();
+  await expect(toggle).not.toBeChecked();
+  await expect(page.locator('.page-card')).toHaveCount(2);
+  expect(await page.evaluate(() => sessionStorage.getItem('frondpdf-draft-key'))).toBeNull();
+  await toggle.click();
+  await expect(toggle).toBeChecked();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.draft-status')).toHaveText('Local draft saved');
+
+  await page.getByRole('button', { name: 'Clear session', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Clear session', exact: true }).click();
+  await expect(page.locator('.page-card')).toHaveCount(0);
+  const remaining = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const operation = indexedDB.open('frondpdf-drafts');
+      operation.onsuccess = () => resolve(operation.result);
+      operation.onerror = () => reject(operation.error);
+    });
+    try {
+      const count = (store: string) => new Promise<number>((resolve, reject) => {
+        const operation = db.transaction(store).objectStore(store).count();
+        operation.onsuccess = () => resolve(operation.result);
+        operation.onerror = () => reject(operation.error);
+      });
+      return { key: sessionStorage.getItem('frondpdf-draft-key'), drafts: await count('drafts'), files: await count('files') };
+    } finally {
+      db.close();
+    }
+  });
+  expect(remaining).toEqual({ key: null, drafts: 0, files: 0 });
+});
+
+test('a fresh tab leaves a closed tab’s draft inaccessible and cleans it up after expiry', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Settings' });
+  await dialog.getByRole('checkbox').click();
+  await expect(dialog.getByRole('checkbox')).toBeChecked();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'closed-tab.pdf', mimeType: 'application/pdf', buffer: await pdfFixture(),
+  });
+  await expect(page.locator('.page-card')).toHaveCount(2);
+  await expect(page.locator('.draft-status')).toHaveText('Local draft saved');
+  await page.close();
+
+  const fresh = await context.newPage();
+  await fresh.goto('/', { waitUntil: 'networkidle' });
+  await expect(fresh.getByRole('button', { name: 'Choose files' })).toBeEnabled();
+  await expect(fresh.locator('.page-card')).toHaveCount(0);
+  const expired = await fresh.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open('frondpdf-drafts');
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    try {
+      return await new Promise<boolean>((resolve, reject) => {
+        const tx = db.transaction('drafts', 'readwrite');
+        const cursor = tx.objectStore('drafts').openCursor();
+        let found = false;
+        cursor.onsuccess = () => {
+          if (!cursor.result) return;
+          cursor.result.update({ ...cursor.result.value, expiresAt: Date.now() - 10 });
+          found = true;
+        };
+        tx.oncomplete = () => resolve(found);
+        tx.onabort = () => reject(tx.error);
+      });
+    } finally {
+      db.close();
+    }
+  });
+  expect(expired).toBeTruthy();
+  await fresh.reload({ waitUntil: 'networkidle' });
+  await expect.poll(() => fresh.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const opening = indexedDB.open('frondpdf-drafts');
+      opening.onsuccess = () => resolve(opening.result);
+      opening.onerror = () => reject(opening.error);
+    });
+    try {
+      const tx = db.transaction(['drafts', 'files']);
+      return await Promise.all(['drafts', 'files'].map((name) => new Promise<number>((resolve, reject) => {
+        const count = tx.objectStore(name).count();
+        count.onsuccess = () => resolve(count.result);
+        count.onerror = () => reject(count.error);
+      })));
+    } finally {
+      db.close();
+    }
+  })).toEqual([0, 0]);
 });
 
 test('reorders by drag and exports selected pages and named ZIP groups', async ({ page }) => {

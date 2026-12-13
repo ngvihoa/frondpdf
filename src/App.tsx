@@ -2,25 +2,37 @@ import { useEffect, useRef, useState, type DragEvent, type FormEvent, type React
 import {
   ArrowDown, ArrowDownAZ, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, CircleHelp,
   Download, File, FileImage, FileText, GripVertical, Layers3, LockKeyhole,
-  Plus, RotateCcw, RotateCw, Scissors, ShieldCheck, Trash2, Undo2, X,
+  Plus, RotateCcw, RotateCw, Scissors, Settings, ShieldCheck, Trash2, Undo2, X,
 } from 'lucide-react';
 import { PagePreview } from './PagePreview';
 import type { PdfPreview } from './pdf-preview';
-import { fileKind, filenameStem, parseRanges, type PageRef, type SourceFile } from './pages';
-import { defaultImageLayout, imageLayoutError, type ImageQuality } from './image-layout';
+import { fileKind, filenameStem, parseRanges, type PageRef } from './pages';
+import { defaultImageLayout, imageLayoutError, type ImageLayoutOptions, type ImageQuality } from './image-layout';
 import { ImageExportSettings } from './ImageExportSettings';
 import type { ExportRequest, ExportResponse } from './export-worker';
 import { copy, localeFromPath, localePaths, type Copy, type ErrorCode, type Locale } from './locale';
 import { seoFor } from './seo';
 import { WorkspaceError } from './workspace-error';
+import { cleanupExpiredDrafts, LocalDraft, type DraftSource } from './local-draft';
 
 type Mode = 'workspace' | 'extract' | 'images';
 type Scope = 'all' | 'selected' | 'ranges';
-type Entry = SourceFile & { hasInteractiveContent?: boolean };
+type Entry = DraftSource;
 type History = { pages: PageRef[]; past: PageRef[][]; future: PageRef[][] };
 type Message = (text: Copy) => string;
 type Feedback = { message: Message; error?: boolean };
 type ActiveJob = { kind: 'import' | 'export'; cancel?: () => void };
+type DraftWorkspace = {
+  history: History;
+  mode: Mode;
+  selected: string[];
+  scope: Scope;
+  ranges: string;
+  format: 'pdf' | 'zip';
+  name: string;
+  imageLayout: ImageLayoutOptions;
+  imageQuality: ImageQuality;
+};
 
 const EMPTY: History = { pages: [], past: [], future: [] };
 const FILE_LIMIT = 60 * 1024 * 1024;
@@ -76,8 +88,15 @@ export function App() {
   const [previewId, setPreviewId] = useState<string>();
   const [showHelp, setShowHelp] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
   const [toolkit, setToolkit] = useState<typeof import('./pdf-toolkit') | 'failed'>();
-  const toolsReady = toolkit !== undefined && toolkit !== 'failed';
+  const [restoreComplete, setRestoreComplete] = useState(false);
+  const [restoreFailed, setRestoreFailed] = useState(false);
+  const [draft, setDraft] = useState<LocalDraft<DraftWorkspace>>();
+  const [draftStatus, setDraftStatus] = useState<'saving' | 'saved' | 'failed'>();
+  const [changingDraft, setChangingDraft] = useState(false);
+  const [draftError, setDraftError] = useState<'unavailable' | 'removeFailed'>();
+  const toolsReady = toolkit !== undefined && toolkit !== 'failed' && restoreComplete;
 
   const input = useRef<HTMLInputElement>(null);
   const preview = useRef<PdfPreview | null>(null);
@@ -93,8 +112,9 @@ export function App() {
   const previewPage = pages.find((page) => page.id === previewId);
   const previewIndex = previewPage ? pages.indexOf(previewPage) : -1;
   const canExport = !busy && pages.length > 0 && (scope !== 'selected' || selectedPages.length > 0);
+  const draftMessage = draftStatus ? text.draftStatus[draftStatus] : undefined;
 
-  function clearSession() {
+  function resetWorkspace() {
     activeJob.current?.cancel?.();
     activeJob.current = null;
     preview.current?.destroy();
@@ -123,13 +143,93 @@ export function App() {
   }
 
   useEffect(() => {
-    window.addEventListener('pagehide', clearSession);
-    return () => window.removeEventListener('pagehide', clearSession);
-  }, []);
+    if (draft) return;
+    window.addEventListener('pagehide', resetWorkspace);
+    return () => window.removeEventListener('pagehide', resetWorkspace);
+  }, [draft]);
 
   useEffect(() => {
     void import('./pdf-toolkit').then(setToolkit, () => setToolkit('failed'));
+    void cleanupExpiredDrafts().catch(() => undefined);
   }, []);
+
+  useEffect(() => {
+    if (!toolkit || toolkit === 'failed') return;
+    const { PdfPreview } = toolkit;
+    async function restore() {
+      try {
+        const recovered = await LocalDraft.resume<DraftWorkspace>();
+        if (!recovered) return;
+        const { draft: stored, workspace, sources: files } = recovered;
+        const renderer = new PdfPreview();
+        try {
+          for (const source of files) {
+            if (source.kind === 'pdf') await renderer.open(source.id, source.file);
+          }
+        } catch (error) {
+          renderer.destroy();
+          stored.close();
+          throw error;
+        }
+        preview.current = renderer;
+        setSources(new Map(files.map((source) => [source.id, source])));
+        setHistory(workspace.history);
+        setMode(workspace.mode);
+        setSelected(new Set(workspace.selected));
+        setScope(workspace.scope);
+        setRanges(workspace.ranges);
+        setFormat(workspace.format);
+        setName(workspace.name);
+        setImageLayout(workspace.imageLayout);
+        setImageQuality(workspace.imageQuality);
+        setDraft(stored);
+      } catch {
+        setRestoreFailed(true);
+      } finally {
+        setRestoreComplete(true);
+      }
+    }
+    void restore();
+  }, [toolkit]);
+
+  useEffect(() => {
+    if (!draft || changingDraft) return;
+    setDraftStatus('saving');
+    let active = true;
+    const timer = window.setTimeout(() => {
+      const snapshot = { history, mode, selected: [...selected], scope, ranges, format, name, imageLayout, imageQuality };
+      void draft.save(snapshot, [...sources.values()]).then(
+        () => { if (active) setDraftStatus('saved'); },
+        () => { if (active) setDraftStatus('failed'); },
+      );
+    }, 120);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, name, imageLayout, imageQuality, sources]);
+
+  async function changeDraft(enabled: boolean, clearWorkspace = false) {
+    if (changingDraft) return;
+    setChangingDraft(true);
+    setDraftError(undefined);
+    try {
+      if (enabled) {
+        setDraft(await LocalDraft.start<DraftWorkspace>());
+      } else {
+        if (draft) await draft.clear();
+        else if (restoreFailed) await LocalDraft.discardStored();
+        setDraft(undefined);
+        setDraftStatus(undefined);
+        setRestoreFailed(false);
+        if (clearWorkspace) resetWorkspace();
+      }
+    } catch {
+      setDraftError(enabled ? 'unavailable' : 'removeFailed');
+    } finally {
+      setChangingDraft(false);
+    }
+  }
 
   useEffect(() => {
     const syncLocale = () => setLocale(localeFromPath(window.location.pathname));
@@ -401,6 +501,7 @@ export function App() {
                 >{language.toUpperCase()}</a>
               ))}
             </nav>
+            <button className="icon-button help-button" type="button" aria-label={text.settings} onClick={() => setShowSettings(true)}><Settings size={19} /></button>
             <button className="icon-button help-button" type="button" aria-label={text.help} onClick={() => setShowHelp(true)}><CircleHelp size={21} /></button>
           </div>
         </div>
@@ -419,9 +520,13 @@ export function App() {
           </nav>
           <div className="session-note">
             <LockKeyhole size={17} />
-            <div><strong>{text.privateSession}</strong><p>{text.tabOnly}</p></div>
+            <div>
+              <strong>{text.privateSession}</strong>
+              <p>{draft ? text.draftOnDevice : text.tabOnly}</p>
+            </div>
           </div>
-          <button className="text-button clear-button" type="button" disabled={!sources.size && !busy} onClick={() => setConfirmClear(true)}><Trash2 size={16} /> {text.clearSession}</button>
+          <button className="text-button clear-button" type="button" disabled={changingDraft || (!sources.size && !busy && !draft && !restoreFailed)}
+            onClick={() => { setDraftError(undefined); setConfirmClear(true); }}><Trash2 size={16} /> {text.clearSession}</button>
         </aside>
 
         <section
@@ -483,7 +588,9 @@ export function App() {
                 <h3>{fileHover ? text.drop : text.drag}</h3>
                 <p>{mode === 'images' ? text.imagesOnly : text.accepted} · {text.maxFile}</p>
                 <button type="button" className="button primary" disabled={!toolsReady || Boolean(busy)} onClick={() => input.current?.click()}><Plus size={18} /> {text.chooseFiles}</button>
-                {!toolsReady && <p className="toolkit-status" role={toolkit === 'failed' ? 'alert' : 'status'}>{toolkit === 'failed' ? text.toolsUnavailable : text.loadingTools}</p>}
+                {!toolsReady && <p className="toolkit-status" role={toolkit === 'failed' ? 'alert' : 'status'}>
+                  {toolkit === 'failed' ? text.toolsUnavailable : toolkit ? text.restoringDraft : text.loadingTools}
+                </p>}
               </div>
             ) : (
               <>
@@ -551,7 +658,11 @@ export function App() {
               </>
             )}
             {feedback && <div className={`feedback ${feedback.error ? 'feedback-error' : ''}`} role={feedback.error ? 'alert' : 'status'}>{feedback.error ? <CircleHelp size={17} /> : <Check size={17} />}<span>{feedback.message(text)}</span></div>}
-            <div className="work-card-footer"><File size={15} /> {text.sourceCount(currentSources.size)} <span aria-hidden="true">·</span> {text.pageCount(pages.length)}</div>
+            <div className="work-card-footer">
+              <File size={15} /> {text.sourceCount(currentSources.size)} <span aria-hidden="true">·</span> {text.pageCount(pages.length)}
+              {draft && draftMessage && <span className="draft-status" role="status">{draftMessage}</span>}
+              {restoreFailed && <button type="button" className="text-button" onClick={() => setShowSettings(true)}>{text.restoreFailed}</button>}
+            </div>
           </div>
         </section>
 
@@ -611,6 +722,24 @@ export function App() {
 
       <footer className="site-footer"><span>FrondPDF</span><button type="button" className="text-button" onClick={() => setShowHelp(true)}>{text.howTo}</button></footer>
 
+      {showSettings && <Dialog closeLabel={text.close} title={text.settings} close={() => { setDraftError(undefined); setShowSettings(false); }}>
+        <label className="check-label draft-toggle">
+          <input type="checkbox" checked={Boolean(draft)} disabled={!toolsReady || changingDraft || Boolean(busy) || restoreFailed}
+            aria-describedby="draft-setting-notice"
+            onChange={(event) => void changeDraft(event.target.checked)} />
+          {text.keepDraft}
+        </label>
+        <div id="draft-setting-notice">
+          {text.draftNotes.map((note) => <p key={note}>{note}</p>)}
+        </div>
+        {changingDraft && <p role="status">{text.draftChanging}</p>}
+        {!changingDraft && draftMessage && <p>{draftMessage}</p>}
+        {restoreFailed && <p>{text.restoreFailed}</p>}
+        {draftError && <p role="alert">{text.draftErrors[draftError]}</p>}
+        {restoreFailed && <button type="button" className="button secondary" disabled={changingDraft}
+          onClick={() => void changeDraft(false)}>{text.clearStoredDraft}</button>}
+      </Dialog>}
+
       {showHelp && <Dialog closeLabel={text.close} title={text.howTo} close={() => setShowHelp(false)}>
         <ol className="help-list">
           {text.helpSteps.map((step) => <li key={step}>{step}</li>)}
@@ -620,10 +749,12 @@ export function App() {
       </Dialog>}
 
       {confirmClear && <Dialog closeLabel={text.close} title={text.clearQuestion} close={() => setConfirmClear(false)}>
-        <p>{text.clearNotice}</p>
+        <p>{draft || restoreFailed ? text.clearDraftNotice : text.clearNotice}</p>
+        {changingDraft && <p role="status">{text.draftChanging}</p>}
+        {draftError && <p role="alert">{text.draftErrors[draftError]}</p>}
         <div className="dialog-actions">
-          <button type="button" className="button secondary" onClick={() => setConfirmClear(false)}>{text.goBack}</button>
-          <button type="button" className="button danger" onClick={clearSession}><Trash2 size={17} /> {text.clearSession}</button>
+          <button type="button" className="button secondary" disabled={changingDraft} onClick={() => setConfirmClear(false)}>{text.goBack}</button>
+          <button type="button" className="button danger" disabled={changingDraft} onClick={() => void changeDraft(false, true)}><Trash2 size={17} /> {text.clearSession}</button>
         </div>
       </Dialog>}
 
