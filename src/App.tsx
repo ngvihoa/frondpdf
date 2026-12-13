@@ -10,6 +10,11 @@ import { fileKind, filenameStem, type PageRef } from './pages';
 import { exportPageGroups, PAGE_LIMIT, type ExportScope } from './export-pages';
 import { defaultNumbering, numberOutputPages, type NumberingOptions, type PageNumber } from './page-numbering';
 import { PageNumberSettings } from './PageNumberSettings';
+import { WatermarkSettings } from './WatermarkSettings';
+import {
+  defaultWatermark, readWatermarkImage, renderWatermark, watermarkPages,
+  type WatermarkExport, type WatermarkImage, type WatermarkOptions, type WatermarkPlacement,
+} from './watermark';
 import { defaultImageLayout, imageLayoutError, type ImageLayoutOptions, type ImageQuality } from './image-layout';
 import { ImageExportSettings } from './ImageExportSettings';
 import type { ExportRequest } from './export-worker';
@@ -25,7 +30,13 @@ type Entry = DraftSource;
 type History = { pages: PageRef[]; past: PageRef[][]; future: PageRef[][] };
 type Message = (text: Copy) => string;
 type Feedback = { message: Message; error?: boolean };
-type ActiveJob = { kind: 'import' | 'export'; cancel?: () => void };
+type ActiveJob = { kind: 'import' | 'export' | 'preview'; cancel?: () => void };
+type OutputPreview = {
+  pages: PageRef[];
+  numbers?: (PageNumber | undefined)[];
+  watermark?: { image: HTMLCanvasElement; placement: WatermarkPlacement; pages: number[] };
+  index: number;
+};
 type DraftWorkspace = {
   history: History;
   mode: Mode;
@@ -35,6 +46,8 @@ type DraftWorkspace = {
   format: ExportFormat;
   imageDpi?: number;
   numbering?: NumberingOptions;
+  watermark?: WatermarkOptions;
+  watermarkImageId?: string;
   name: string;
   imageLayout: ImageLayoutOptions;
   imageQuality: ImageQuality;
@@ -87,6 +100,8 @@ export function App() {
   const [format, setFormat] = useState<ExportFormat>('pdf');
   const [imageDpi, setImageDpi] = useState(DEFAULT_IMAGE_DPI);
   const [numbering, setNumbering] = useState(defaultNumbering);
+  const [watermark, setWatermark] = useState(defaultWatermark);
+  const [watermarkImage, setWatermarkImage] = useState<WatermarkImage>();
   const [imageLayout, setImageLayout] = useState(defaultImageLayout);
   const [imageQuality, setImageQuality] = useState<ImageQuality>('full');
   const [name, setName] = useState('frondpdf');
@@ -95,7 +110,7 @@ export function App() {
   const [fileHover, setFileHover] = useState(false);
   const [dropPage, setDropPage] = useState<string>();
   const [previewId, setPreviewId] = useState<string>();
-  const [numberPreview, setNumberPreview] = useState<{ pages: PageRef[]; numbers: (PageNumber | undefined)[]; index: number }>();
+  const [outputPreview, setOutputPreview] = useState<OutputPreview>();
   const [showHelp, setShowHelp] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -138,7 +153,7 @@ export function App() {
     setSources(new Map());
     setSelected(new Set());
     setPreviewId(undefined);
-    setNumberPreview(undefined);
+    setOutputPreview(undefined);
     setBusy(undefined);
     setMode('workspace');
     setScope('all');
@@ -146,6 +161,8 @@ export function App() {
     setFormat('pdf');
     setImageDpi(DEFAULT_IMAGE_DPI);
     setNumbering(defaultNumbering);
+    setWatermark(defaultWatermark);
+    setWatermarkImage(undefined);
     setImageLayout(defaultImageLayout);
     setImageQuality('full');
     setName('frondpdf');
@@ -174,7 +191,9 @@ export function App() {
       try {
         const recovered = await LocalDraft.resume<DraftWorkspace>();
         if (!recovered) return;
-        const { draft: stored, workspace, sources: files } = recovered;
+        const { draft: stored, workspace, sources: savedFiles } = recovered;
+        const files = savedFiles.filter((file) => file.id !== workspace.watermarkImageId);
+        const savedWatermark = savedFiles.find((file) => file.id === workspace.watermarkImageId);
         const renderer = new PdfPreview();
         try {
           for (const source of files) {
@@ -195,6 +214,10 @@ export function App() {
         setFormat(workspace.format);
         setImageDpi(workspace.imageDpi ?? DEFAULT_IMAGE_DPI);
         setNumbering(workspace.numbering ?? defaultNumbering);
+        setWatermark(workspace.watermark ?? defaultWatermark);
+        if (savedWatermark && savedWatermark.kind !== 'pdf') {
+          setWatermarkImage({ ...savedWatermark, kind: savedWatermark.kind });
+        }
         setName(workspace.name);
         setImageLayout(workspace.imageLayout);
         setImageQuality(workspace.imageQuality);
@@ -213,8 +236,13 @@ export function App() {
     setDraftStatus('saving');
     let active = true;
     const timer = window.setTimeout(() => {
-      const snapshot = { history, mode, selected: [...selected], scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering };
-      void draft.save(snapshot, [...sources.values()]).then(
+      const snapshot = {
+        history, mode, selected: [...selected], scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering,
+        watermark, watermarkImageId: watermarkImage?.id,
+      };
+      const files = [...sources.values()];
+      if (watermarkImage) files.push(watermarkImage);
+      void draft.save(snapshot, files).then(
         () => { if (active) setDraftStatus('saved'); },
         () => { if (active) setDraftStatus('failed'); },
       );
@@ -223,7 +251,7 @@ export function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering, sources]);
+  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering, watermark, watermarkImage, sources]);
 
   async function changeDraft(enabled: boolean, clearWorkspace = false) {
     if (changingDraft) return;
@@ -425,7 +453,8 @@ export function App() {
       const layoutError = exportSources.some((source) => source.kind !== 'pdf') ? imageLayoutError(imageLayout) : undefined;
       if (layoutError) throw new WorkspaceError(layoutError);
       const numbers = !imageFormat && numbering.enabled ? numberOutputPages(ordered.length, numbering) : undefined;
-      return { groups, ordered, exportSources, numbers };
+      const marked = !imageFormat && watermark.enabled ? watermarkPages(ordered.length, watermark, watermarkImage) : undefined;
+      return { groups, ordered, exportSources, numbers, marked };
     } catch (error) {
       const code = error instanceof WorkspaceError ? error.code : 'exportFailed';
       const pageCount = String(pages.length);
@@ -435,10 +464,54 @@ export function App() {
 
   }
 
-  function previewPageNumbers() {
+  async function chooseWatermarkImage(file: File) {
+    if (activeJob.current) return;
+    const job: ActiveJob = { kind: 'import' };
+    activeJob.current = job;
+    setFeedback(undefined);
+    setBusy({ message: (labels) => labels.opening });
+    try {
+      const image = await readWatermarkImage(file);
+      if (activeJob.current === job) setWatermarkImage(image);
+    } catch (error) {
+      if (activeJob.current === job) {
+        const code = error instanceof WorkspaceError ? error.code : 'watermarkImage';
+        setFeedback({ error: true, message: (labels) => labels.errors[code] });
+      }
+    } finally {
+      if (activeJob.current === job) {
+        activeJob.current = null;
+        setBusy(undefined);
+      }
+    }
+  }
+
+  async function previewPdfExport() {
+    if (activeJob.current || !canExport) return;
     setFeedback(undefined);
     const prepared = prepareExport();
-    if (prepared?.numbers) setNumberPreview({ pages: prepared.ordered, numbers: prepared.numbers, index: 0 });
+    if (!prepared) return;
+    const next: OutputPreview = { pages: prepared.ordered, numbers: prepared.numbers, index: 0 };
+    if (!prepared.marked) {
+      setOutputPreview(next);
+      return;
+    }
+    const job: ActiveJob = { kind: 'preview' };
+    activeJob.current = job;
+    setBusy({ message: (labels) => labels.preparingWatermark });
+    try {
+      const image = await renderWatermark(watermark, watermarkImage);
+      if (activeJob.current === job) {
+        setOutputPreview({ ...next, watermark: { image, placement: watermark, pages: prepared.marked } });
+      }
+    } catch {
+      if (activeJob.current === job) setFeedback({ error: true, message: (labels) => labels.errors.watermarkRender });
+    } finally {
+      if (activeJob.current === job) {
+        activeJob.current = null;
+        setBusy(undefined);
+      }
+    }
   }
 
   async function exportWorkspace(event: FormEvent<HTMLFormElement>) {
@@ -447,7 +520,7 @@ export function App() {
     setFeedback(undefined);
     const prepared = prepareExport();
     if (!prepared) return;
-    const { groups, ordered, exportSources, numbers } = prepared;
+    const { groups, ordered, exportSources, numbers, marked } = prepared;
     const zip = format === 'zip';
     const stem = filenameStem(imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name);
     const controller = new AbortController();
@@ -483,7 +556,17 @@ export function App() {
           filename = `${stem}.zip`;
         }
       } else {
-        blob = await inWorker({ groups, sources: exportSources, imageLayout, imageQuality, name: stem, zip, pageNumbers: numbers });
+        let overlay: WatermarkExport | undefined;
+        if (marked) {
+          setBusy({ message: (labels) => labels.preparingWatermark });
+          const canvas = await renderWatermark(watermark, watermarkImage);
+          controller.signal.throwIfAborted();
+          const image = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
+          controller.signal.throwIfAborted();
+          if (!image) throw new WorkspaceError('watermarkRender');
+          overlay = { image, pages: marked, position: watermark.position, opacity: watermark.opacity };
+        }
+        blob = await inWorker({ groups, sources: exportSources, imageLayout, imageQuality, name: stem, zip, pageNumbers: numbers, watermark: overlay });
       }
       if (activeJob.current !== job) return;
       finishDownload(blob, filename);
@@ -739,8 +822,15 @@ export function App() {
               </label>}
               {hasImages && <ImageExportSettings text={text} layout={imageLayout} quality={imageQuality}
                 showQuality={!imageFormat} onLayoutChange={setImageLayout} onQualityChange={setImageQuality} />}
-              {!imageFormat && pages.length > 0 && <PageNumberSettings text={text} options={numbering} canPreview={canExport}
-                onChange={setNumbering} onPreview={previewPageNumbers} />}
+              {!imageFormat && pages.length > 0 && <>
+                <PageNumberSettings text={text} options={numbering} onChange={setNumbering} />
+                <WatermarkSettings text={text} options={watermark} imageName={watermarkImage?.file.name} onChange={setWatermark}
+                  onImage={(file) => void chooseWatermarkImage(file)} onRemoveImage={() => setWatermarkImage(undefined)} />
+                {(numbering.enabled || watermark.enabled) && <button type="button" className="button secondary"
+                  disabled={!canExport} onClick={() => void previewPdfExport()}>
+                  {numbering.enabled && watermark.enabled ? text.previewPdfExport : watermark.enabled ? text.previewWatermark : text.previewNumbers}
+                </button>}
+              </>}
             </fieldset>
             {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
             <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {imageFormat ? text.downloadImages : format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
@@ -804,16 +894,17 @@ export function App() {
           <button type="button" className="button secondary" disabled={previewIndex === pages.length - 1} onClick={() => setPreviewId(pages[previewIndex + 1].id)}>{text.nextPage} <ArrowDown size={16} /></button>
         </div>
       </Dialog>}
-      {numberPreview && <Dialog closeLabel={text.close} title={text.numberPreviewTitle(numberPreview.index + 1, numberPreview.pages.length)}
-        close={() => setNumberPreview(undefined)}>
-        <PagePreview key={numberPreview.index} page={numberPreview.pages[numberPreview.index]}
-          source={sources.get(numberPreview.pages[numberPreview.index].sourceId)!} renderer={preview.current!}
-          unavailableLabel={text.unavailablePreview} imageLayout={imageLayout} pageNumber={numberPreview.numbers[numberPreview.index]} large />
+      {outputPreview && <Dialog closeLabel={text.close} title={text.numberPreviewTitle(outputPreview.index + 1, outputPreview.pages.length)}
+        close={() => setOutputPreview(undefined)}>
+        <PagePreview key={outputPreview.index} page={outputPreview.pages[outputPreview.index]}
+          source={sources.get(outputPreview.pages[outputPreview.index].sourceId)!} renderer={preview.current!}
+          unavailableLabel={text.unavailablePreview} imageLayout={imageLayout} pageNumber={outputPreview.numbers?.[outputPreview.index]}
+          watermark={outputPreview.watermark?.pages.includes(outputPreview.index) ? outputPreview.watermark : undefined} large />
         <div className="dialog-actions preview-navigation">
-          <button type="button" className="button secondary" disabled={numberPreview.index === 0}
-            onClick={() => setNumberPreview({ ...numberPreview, index: numberPreview.index - 1 })}><ArrowUp size={16} /> {text.previousPage}</button>
-          <button type="button" className="button secondary" disabled={numberPreview.index === numberPreview.pages.length - 1}
-            onClick={() => setNumberPreview({ ...numberPreview, index: numberPreview.index + 1 })}>{text.nextPage} <ArrowDown size={16} /></button>
+          <button type="button" className="button secondary" disabled={outputPreview.index === 0}
+            onClick={() => setOutputPreview({ ...outputPreview, index: outputPreview.index - 1 })}><ArrowUp size={16} /> {text.previousPage}</button>
+          <button type="button" className="button secondary" disabled={outputPreview.index === outputPreview.pages.length - 1}
+            onClick={() => setOutputPreview({ ...outputPreview, index: outputPreview.index + 1 })}>{text.nextPage} <ArrowDown size={16} /></button>
         </div>
       </Dialog>}
     </div>

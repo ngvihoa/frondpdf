@@ -5,6 +5,7 @@ import type { PdfPreview } from './pdf-preview';
 import type { ImageLayoutOptions } from './image-layout';
 import { drawImagePage } from './page-raster';
 import { paintPageNumber, type PageNumber } from './page-numbering';
+import { paintWatermark, type WatermarkPlacement } from './watermark';
 
 interface Props {
   page: PageRef;
@@ -13,10 +14,11 @@ interface Props {
   unavailableLabel: string;
   imageLayout?: ImageLayoutOptions;
   pageNumber?: PageNumber;
+  watermark?: { image: HTMLCanvasElement; placement: WatermarkPlacement };
   large?: boolean;
 }
 
-export function PagePreview({ page, source, renderer, unavailableLabel, imageLayout, pageNumber, large = false }: Props) {
+export function PagePreview({ page, source, renderer, unavailableLabel, imageLayout, pageNumber, watermark, large = false }: Props) {
   const preview = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(large);
@@ -40,6 +42,7 @@ export function PagePreview({ page, source, renderer, unavailableLabel, imageLay
       : drawImagePage(source.file, page.rotation, imageLayout!, target, limit, controller.signal);
     void drawing.then((size) => {
       if (controller.signal.aborted) return;
+      if (watermark) paintWatermark(target, size, watermark.image, watermark.placement);
       if (pageNumber) paintPageNumber(target, pageNumber, size);
       setResult('ready');
     }, () => {
@@ -50,7 +53,7 @@ export function PagePreview({ page, source, renderer, unavailableLabel, imageLay
       target.width = 1;
       target.height = 1;
     };
-  }, [source, renderer, page.index, page.rotation, imageLayout, pageNumber, visible, large]);
+  }, [source, renderer, page.index, page.rotation, imageLayout, pageNumber, watermark, visible, large]);
 
   return (
     <div className={large ? 'preview-surface preview-surface-large' : 'preview-surface'} ref={preview}>

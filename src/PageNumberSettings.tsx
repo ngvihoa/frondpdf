@@ -5,12 +5,10 @@ import { numberPositions, type NumberingOptions, type NumberPosition } from './p
 interface Props {
   text: Copy;
   options: NumberingOptions;
-  canPreview: boolean;
   onChange: (options: NumberingOptions) => void;
-  onPreview: () => void;
 }
 
-export function PageNumberSettings({ text, options, canPreview, onChange, onPreview }: Props) {
+export function PageNumberSettings({ text, options, onChange }: Props) {
   return (
     <div className="image-export-settings">
       <label className="check-label">
@@ -38,7 +36,6 @@ export function PageNumberSettings({ text, options, canPreview, onChange, onPrev
             onChange={(event) => onChange({ ...options, ranges: event.target.value })} />
           <small>{text.numberRangesHint}</small>
         </label>
-        <button type="button" className="button secondary" disabled={!canPreview} onClick={onPreview}>{text.previewNumbers}</button>
       </>}
     </div>
   );
