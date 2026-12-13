@@ -21,7 +21,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 2. **Arrange your pages** and preview the result.
 3. **Download** your PDF or ZIP.
 
-The interface is currently in Vietnamese. FrondPDF supports unencrypted PDFs, with limits of 60 MB per source file, 150 MB of source files per session, 600 pages in the workspace, and 32 megapixels per image. Exporting can affect bookmarks, interactive forms, and digital signatures.
+FrondPDF opens in English. Switch to [Tiếng Việt](https://frondpdf.vercel.app/vi/) in the header without losing your work. The app supports unencrypted PDFs, with limits of 60 MB per source file, 150 MB of source files per session, 600 pages in the workspace, and 32 megapixels per image. Exporting can affect bookmarks, interactive forms, and digital signatures.
 
 ## Your files stay in the tab
 

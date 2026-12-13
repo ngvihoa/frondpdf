@@ -1,12 +1,21 @@
 import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vite';
+import { localizedPages } from './build/localized-pages.ts';
 import vercel from './vercel.json' with { type: 'json' };
 
 export default defineConfig({
-  base: './',
   worker: { format: 'es' },
-  build: { license: { fileName: 'third-party-licenses.md' } },
-  plugins: [{
+  build: {
+    license: { fileName: 'third-party-licenses.md' },
+    rolldownOptions: {
+      input: [
+        fileURLToPath(new URL('./index.html', import.meta.url)),
+        fileURLToPath(new URL('./vi/index.html', import.meta.url)),
+      ],
+    },
+  },
+  plugins: [localizedPages(), {
     name: 'pdf-distribution-notices',
     apply: 'build',
     generateBundle() {

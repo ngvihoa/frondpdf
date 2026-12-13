@@ -1,3 +1,5 @@
+import { WorkspaceError } from './workspace-error';
+
 export type FileKind = 'pdf' | 'jpeg' | 'png';
 export type PaperSize = 'original' | 'a4';
 
@@ -24,11 +26,11 @@ export function parseRanges(value: string, pageCount: number): number[] {
   const pages = new Set<number>();
   for (const part of value.split(',')) {
     const match = part.trim().match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
-    if (!match) throw new Error('Nhập số trang hoặc khoảng trang, ví dụ 1–3, 7.');
+    if (!match) throw new WorkspaceError('invalidRange');
     const first = Number(match[1]);
     const last = Number(match[2] ?? match[1]);
     if (first < 1 || last < first || last > pageCount) {
-      throw new Error(`Chọn các trang từ 1 đến ${pageCount}, theo thứ tự tăng dần trong mỗi khoảng.`);
+      throw new WorkspaceError('rangeBounds');
     }
     for (let page = first; page <= last; page++) pages.add(page - 1);
   }
@@ -37,5 +39,5 @@ export function parseRanges(value: string, pageCount: number): number[] {
 
 export function filenameStem(input: string): string {
   const plain = input.trim().replace(/\.(?:pdf|zip)$/i, '').replace(/[<>:"/\\|?*\x00-\x1f]/g, '-');
-  return plain.slice(0, 120).replace(/[. ]+$/, '') || 'tai-lieu';
+  return plain.slice(0, 120).replace(/[. ]+$/, '') || 'frondpdf';
 }

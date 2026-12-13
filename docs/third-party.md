@@ -12,7 +12,7 @@
 
 ## Visual and PDF assets
 
-- The [FrondPDF favicon](../public/favicon.svg) is a project-local SVG. The app's document illustration is composed with CSS and Lucide icons.
+- The [FrondPDF favicon](../public/favicon.svg) and [link preview card](../public/social-card.png) are project-local assets. The app's document illustration is composed with CSS and Lucide icons.
 - The interface uses installed system fonts. The fonts and CMaps bundled by PDF.js are used for rendering documents. The font credits include the PDFium/Foxit font assets and Liberation Sans. The PDF.js decoder assets also include JBIG2 and OpenJPEG components.
 
 ## Development tools

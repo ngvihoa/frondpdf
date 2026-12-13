@@ -1,6 +1,8 @@
 import { zipSync } from 'fflate';
 import { degrees, PageSizes, PDFDocument, type PDFPage } from 'pdf-lib';
 import type { PageRef, PaperSize, SourceFile } from './pages';
+import type { ErrorCode } from './locale';
+import { WorkspaceError } from './workspace-error';
 
 export interface ExportRequest {
   groups: PageRef[][];
@@ -13,17 +15,17 @@ export interface ExportRequest {
 export type ExportResponse =
   | { type: 'progress'; completed: number; total: number }
   | { type: 'complete'; blob: Blob }
-  | { type: 'error'; message: string };
+  | { type: 'error'; code: ErrorCode };
 
 const IMAGE_PIXEL_LIMIT = 32_000_000;
 
 async function addImage(output: PDFDocument, source: SourceFile, angle: number, paper: PaperSize) {
   const bitmap = await createImageBitmap(source.file, { imageOrientation: 'from-image' });
   try {
-    if (bitmap.width * bitmap.height > IMAGE_PIXEL_LIMIT) throw new Error('Ảnh vượt quá 32 megapixel.');
+    if (bitmap.width * bitmap.height > IMAGE_PIXEL_LIMIT) throw new WorkspaceError('imageLimit');
     const canvas = new OffscreenCanvas(bitmap.width, bitmap.height);
     const context = canvas.getContext('2d');
-    if (!context) throw new Error('Trình duyệt không tạo được trang ảnh.');
+    if (!context) throw new WorkspaceError('imageCanvas');
     context.drawImage(bitmap, 0, 0);
     const type = source.kind === 'jpeg' ? 'image/jpeg' : 'image/png';
     const blob = await canvas.convertToBlob({ type, quality: 0.94 });
@@ -96,15 +98,11 @@ self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
       else single = bytes;
     }
     const bytes = zip ? zipSync(files, { level: 0 }) : single;
-    if (!bytes) throw new Error('Chưa có trang để xuất.');
+    if (!bytes) throw new WorkspaceError('noPages');
     send({ type: 'complete', blob: new Blob([new Uint8Array(bytes)], { type: zip ? 'application/zip' : 'application/pdf' }) });
   } catch (error) {
-    const detail = error instanceof Error ? error.message : '';
-    const message = /encrypt/i.test(detail)
-      ? 'PDF được mã hóa. Hãy chọn bản PDF không có mật khẩu.'
-      : detail.startsWith('Ảnh') || detail.startsWith('Trình duyệt')
-        ? detail
-        : 'Không thể tạo tệp từ tài liệu này. Kiểm tra tệp nguồn hoặc thử xuất ít trang hơn.';
-    send({ type: 'error', message });
+    const code = error instanceof WorkspaceError ? error.code
+      : error instanceof Error && /encrypt/i.test(error.message) ? 'encrypted' : 'exportFailed';
+    send({ type: 'error', code });
   }
 };

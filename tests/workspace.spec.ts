@@ -42,18 +42,18 @@ test('merges a PDF and an image offline and clears the session', async ({ contex
   ]);
   await expect(page.locator('.page-card')).toHaveCount(3);
   await expect(page.locator('.page-card canvas:visible')).toHaveCount(3);
-  await page.getByRole('button', { name: 'Xem trước trang 1' }).click();
+  await page.getByRole('button', { name: 'Preview page 1' }).click();
   await expect(page.getByRole('dialog').locator('canvas:visible')).toHaveCount(1);
   await page.keyboard.press('Escape');
-  await page.getByRole('button', { name: 'Đưa trang 2 về trước' }).click();
-  await page.getByRole('button', { name: 'Xoay trang 1' }).click();
-  await page.getByRole('button', { name: 'Xóa trang 2' }).click();
-  await page.getByRole('button', { name: 'Hoàn tác' }).click();
-  await page.getByRole('button', { name: 'Làm lại' }).click();
+  await page.getByRole('button', { name: 'Move page 2 earlier' }).click();
+  await page.getByRole('button', { name: 'Rotate page 1' }).click();
+  await page.getByRole('button', { name: 'Delete page 2' }).click();
+  await page.getByRole('button', { name: 'Undo' }).click();
+  await page.getByRole('button', { name: 'Redo' }).click();
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Tải PDF' }).click();
+  await page.getByRole('button', { name: 'Download PDF' }).click();
   const artifact = await download;
-  expect(artifact.suggestedFilename()).toBe('tai-lieu.pdf');
+  expect(artifact.suggestedFilename()).toBe('frondpdf.pdf');
   const output = await PDFDocument.load(await downloadedBytes(artifact));
   expect(output.getPageCount()).toBe(2);
   expect(output.getPage(0).getWidth()).toBe(202);
@@ -62,10 +62,10 @@ test('merges a PDF and an image offline and clears the session', async ({ contex
   expect(requests).toEqual([]);
   expect(errors).toEqual([]);
 
-  await page.getByRole('button', { name: 'Xóa phiên', exact: true }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Xóa phiên', exact: true }).click();
+  await page.getByRole('button', { name: 'Clear session', exact: true }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Clear session', exact: true }).click();
   await expect(page.locator('.page-card')).toHaveCount(0);
-  await expect(page.getByRole('button', { name: 'Hoàn tác' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Undo' })).toBeDisabled();
   await page.locator('input[type=file]').setInputFiles({
     name: 'offline-again.pdf', mimeType: 'application/pdf', buffer: await pdfFixture(),
   });
@@ -89,23 +89,23 @@ test('reorders by drag and exports selected pages and named ZIP groups', async (
   await expect(page.getByRole('alert')).toContainText('bad.png');
   await expect(page.locator('.page-card')).toHaveCount(2);
   await page.locator('.drag-handle').nth(1).dragTo(page.locator('.page-card').nth(0));
-  await page.getByRole('checkbox', { name: 'Chọn trang 1', exact: true }).check();
-  await page.getByRole('button', { name: /Tách & trích trang/ }).click();
+  await page.getByRole('checkbox', { name: 'Select page 1', exact: true }).check();
+  await page.getByRole('button', { name: /Split & extract/ }).click();
   let download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Tải PDF' }).click();
+  await page.getByRole('button', { name: 'Download PDF' }).click();
   const selected = await PDFDocument.load(await downloadedBytes(await download));
   expect(selected.getPageCount()).toBe(1);
   expect(selected.getPage(0).getWidth()).toBe(202);
 
-  await page.getByLabel('Trang xuất').selectOption('ranges');
-  await page.getByRole('textbox', { name: /^Khoảng trang/ }).fill('9');
-  await page.getByRole('button', { name: 'Tải PDF' }).click();
-  await expect(page.getByRole('alert')).toContainText('Chọn các trang từ 1 đến 2');
-  await page.getByLabel('Định dạng').selectOption('zip');
-  await page.getByLabel('Nhóm trang').fill('1–2; 2');
-  await page.getByRole('textbox', { name: 'Tên tệp' }).fill('tach-trang');
+  await page.getByLabel('Pages to export').selectOption('ranges');
+  await page.getByRole('textbox', { name: /^Page ranges/ }).fill('9');
+  await page.getByRole('button', { name: 'Download PDF' }).click();
+  await expect(page.getByRole('alert')).toContainText('Use page numbers from 1 to 2');
+  await page.getByLabel('Format').selectOption('zip');
+  await page.getByLabel('Page groups').fill('1–2; 2');
+  await page.getByRole('textbox', { name: 'File name' }).fill('tach-trang');
   download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Tải ZIP' }).click();
+  await page.getByRole('button', { name: 'Download ZIP' }).click();
   const archive = await download;
   expect(archive.suggestedFilename()).toBe('tach-trang.zip');
   const files = unzipSync(await downloadedBytes(archive));
@@ -119,9 +119,9 @@ test('reorders by drag and exports selected pages and named ZIP groups', async (
 
 test('converts an image to A4 at mobile width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await page.getByRole('button', { name: /Ảnh thành PDF/ }).click();
-  await expect(page.getByRole('heading', { name: 'Ảnh thành PDF' })).toBeVisible();
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: /Images to PDF/ }).click();
+  await expect(page.getByRole('heading', { name: 'Convert images to PDF' })).toBeVisible();
   const jpeg = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
     canvas.width = 90;
@@ -134,12 +134,64 @@ test('converts an image to A4 at mobile width', async ({ page }) => {
   await page.locator('input[type=file]').setInputFiles({
     name: 'scan.jpg', mimeType: 'image/jpeg', buffer: Buffer.from(jpeg, 'base64'),
   });
-  await expect(page.getByLabel('Khổ trang ảnh')).toHaveValue('a4');
+  await expect(page.getByLabel('Image page size')).toHaveValue('a4');
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
   const download = page.waitForEvent('download');
-  await page.getByRole('button', { name: 'Tải PDF' }).click();
+  await page.getByRole('button', { name: 'Download PDF' }).click();
   const pdf = await PDFDocument.load(await downloadedBytes(await download));
   expect(pdf.getPageCount()).toBe(1);
   expect(pdf.getPage(0).getWidth()).toBeCloseTo(595.28);
   expect(pdf.getPage(0).getHeight()).toBeCloseTo(841.89);
+});
+
+test('switches languages offline without losing work or leaving stale messages', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await context.setOffline(true);
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'fixture.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() },
+    { name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('invalid image') },
+  ]);
+  await expect(page.getByRole('alert')).toContainText('Choose a PDF, JPG, or PNG file.');
+  await expect(page.locator('.page-card')).toHaveCount(2);
+
+  await page.getByRole('link', { name: 'Tiếng Việt' }).click();
+  await expect(page).toHaveURL(/\/vi\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://frondpdf.vercel.app/vi/');
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gộp, tách và sắp xếp PDF');
+  await expect(page.getByRole('alert')).toContainText('Chọn tệp PDF, JPG hoặc PNG.');
+  await expect(page.locator('.page-card')).toHaveCount(2);
+  const download = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Tải PDF' }).click();
+  expect((await PDFDocument.load(await downloadedBytes(await download))).getPageCount()).toBe(2);
+
+  await page.goBack();
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await expect(page.locator('.page-card')).toHaveCount(2);
+  await expect(page.getByRole('status')).toContainText('Your file is ready.');
+});
+
+test('ships indexable localized HTML and discovery files', async ({ request }) => {
+  for (const [path, language, heading] of [
+    ['/', 'en', 'Merge, split, and organize PDFs'],
+    ['/vi/', 'vi', 'Gộp, tách và sắp xếp PDF'],
+  ]) {
+    const response = await request.get(path);
+    expect(response.ok()).toBeTruthy();
+    const html = await response.text();
+    expect(html).toContain(`<html lang="${language}">`);
+    expect(html).toContain(`<h1>${heading}</h1>`);
+    expect(html).toContain(`rel="canonical" href="https://frondpdf.vercel.app${path}"`);
+    expect(html).toContain('hreflang="en" href="https://frondpdf.vercel.app/"');
+    expect(html).toContain('hreflang="vi" href="https://frondpdf.vercel.app/vi/"');
+    expect(html).toContain('hreflang="x-default" href="https://frondpdf.vercel.app/"');
+    expect(html).toContain('"@type":"WebApplication"');
+    expect(html).toContain('https://frondpdf.vercel.app/social-card.png');
+  }
+  expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap: https://frondpdf.vercel.app/sitemap.xml');
+  const sitemap = await (await request.get('/sitemap.xml')).text();
+  expect(sitemap).toContain('<loc>https://frondpdf.vercel.app/</loc>');
+  expect(sitemap).toContain('<loc>https://frondpdf.vercel.app/vi/</loc>');
+  expect((await request.get('/social-card.png')).headers()['content-type']).toContain('image/png');
 });

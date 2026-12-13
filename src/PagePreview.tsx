@@ -7,6 +7,7 @@ interface Props {
   page: PageRef;
   source: SourceFile;
   renderer: PdfPreview;
+  unavailableLabel: string;
   large?: boolean;
 }
 
@@ -32,7 +33,7 @@ async function drawImage(source: SourceFile, rotation: number, canvas: HTMLCanva
   }
 }
 
-export function PagePreview({ page, source, renderer, large = false }: Props) {
+export function PagePreview({ page, source, renderer, unavailableLabel, large = false }: Props) {
   const preview = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(large);
@@ -70,7 +71,7 @@ export function PagePreview({ page, source, renderer, large = false }: Props) {
     <div className={large ? 'preview-surface preview-surface-large' : 'preview-surface'} ref={preview}>
       {visible && <canvas hidden={result !== 'ready'} ref={canvas} />}
       {(!visible || result !== 'ready') && <FileText className="preview-placeholder" size={large ? 48 : 28} aria-hidden="true" />}
-      {visible && result === 'error' && <span className="preview-error">Không thể xem trước</span>}
+      {visible && result === 'error' && <span className="preview-error">{unavailableLabel}</span>}
     </div>
   );
 }

@@ -5,16 +5,19 @@ import {
   Plus, RotateCcw, RotateCw, Scissors, ShieldCheck, Trash2, Undo2, X,
 } from 'lucide-react';
 import { PagePreview } from './PagePreview';
-import { PdfPreview } from './pdf-preview';
+import type { PdfPreview } from './pdf-preview';
 import { fileKind, filenameStem, parseRanges, type PageRef, type PaperSize, type SourceFile } from './pages';
-import ExportWorker from './export-worker?worker&inline';
 import type { ExportRequest, ExportResponse } from './export-worker';
+import { copy, localeFromPath, localePaths, type Copy, type ErrorCode, type Locale } from './locale';
+import { seoFor } from './seo';
+import { WorkspaceError } from './workspace-error';
 
 type Mode = 'workspace' | 'extract' | 'images';
 type Scope = 'all' | 'selected' | 'ranges';
 type Entry = SourceFile & { hasInteractiveContent?: boolean };
 type History = { pages: PageRef[]; past: PageRef[][]; future: PageRef[][] };
-type Feedback = { message: string; error?: boolean };
+type Message = (text: Copy) => string;
+type Feedback = { message: Message; error?: boolean };
 type ActiveJob = { kind: 'import' | 'export'; cancel?: () => void };
 
 const EMPTY: History = { pages: [], past: [], future: [] };
@@ -24,12 +27,12 @@ const PAGE_LIMIT = 600;
 const PAGE_DRAG = 'application/x-frondpdf-page';
 
 const options = [
-  { id: 'workspace', icon: Layers3, label: 'Sắp xếp PDF', description: 'Gộp, đổi thứ tự và xoay trang' },
-  { id: 'extract', icon: Scissors, label: 'Tách & trích trang', description: 'Xuất các trang bạn cần' },
-  { id: 'images', icon: FileImage, label: 'Ảnh thành PDF', description: 'Tạo PDF từ ảnh JPG hoặc PNG' },
+  { id: 'workspace', icon: Layers3 },
+  { id: 'extract', icon: Scissors },
+  { id: 'images', icon: FileImage },
 ] as const;
 
-function Dialog({ title, children, close }: { title: string; children: ReactNode; close: () => void }) {
+function Dialog({ title, children, close, closeLabel }: { title: string; children: ReactNode; close: () => void; closeLabel: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => { dialog.current?.showModal(); }, []);
   return (
@@ -42,7 +45,7 @@ function Dialog({ title, children, close }: { title: string; children: ReactNode
       <div className="dialog-content">
         <header className="dialog-header">
           <h2>{title}</h2>
-          <button type="button" className="icon-button" aria-label="Đóng" onClick={close}><X size={20} /></button>
+          <button type="button" className="icon-button" aria-label={closeLabel} onClick={close}><X size={20} /></button>
         </header>
         {children}
       </div>
@@ -51,7 +54,10 @@ function Dialog({ title, children, close }: { title: string; children: ReactNode
 }
 
 export function App() {
+  const [locale, setLocale] = useState(() => localeFromPath(window.location.pathname));
+  const text = copy[locale];
   const [mode, setMode] = useState<Mode>('workspace');
+  const [, , heading, lead] = text.tools[mode];
   const [history, setHistory] = useState<History>(EMPTY);
   const [sources, setSources] = useState(new Map<string, Entry>());
   const [selected, setSelected] = useState(new Set<string>());
@@ -59,14 +65,16 @@ export function App() {
   const [ranges, setRanges] = useState('');
   const [format, setFormat] = useState<'pdf' | 'zip'>('pdf');
   const [paper, setPaper] = useState<PaperSize>('original');
-  const [name, setName] = useState('tai-lieu');
+  const [name, setName] = useState('frondpdf');
   const [feedback, setFeedback] = useState<Feedback>();
-  const [busy, setBusy] = useState('');
+  const [busy, setBusy] = useState<{ message: Message }>();
   const [fileHover, setFileHover] = useState(false);
   const [dropPage, setDropPage] = useState<string>();
   const [previewId, setPreviewId] = useState<string>();
   const [showHelp, setShowHelp] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [toolkit, setToolkit] = useState<typeof import('./pdf-toolkit') | 'failed'>();
+  const toolsReady = toolkit !== undefined && toolkit !== 'failed';
 
   const input = useRef<HTMLInputElement>(null);
   const preview = useRef<PdfPreview | null>(null);
@@ -95,13 +103,13 @@ export function App() {
     setSources(new Map());
     setSelected(new Set());
     setPreviewId(undefined);
-    setBusy('');
+    setBusy(undefined);
     setMode('workspace');
     setScope('all');
     setRanges('');
     setFormat('pdf');
     setPaper('original');
-    setName('tai-lieu');
+    setName('frondpdf');
     setFeedback(undefined);
     setFileHover(false);
     setDropPage(undefined);
@@ -113,6 +121,27 @@ export function App() {
     window.addEventListener('pagehide', clearSession);
     return () => window.removeEventListener('pagehide', clearSession);
   }, []);
+
+  useEffect(() => {
+    void import('./pdf-toolkit').then(setToolkit, () => setToolkit('failed'));
+  }, []);
+
+  useEffect(() => {
+    const syncLocale = () => setLocale(localeFromPath(window.location.pathname));
+    window.addEventListener('popstate', syncLocale);
+    return () => window.removeEventListener('popstate', syncLocale);
+  }, []);
+
+  useEffect(() => {
+    const seo = seoFor(locale);
+    document.documentElement.lang = locale;
+    document.title = seo.title;
+    document.querySelector<HTMLLinkElement>('link[rel="canonical"]')!.href = seo.url;
+    for (const [selector, value] of seo.meta) {
+      document.querySelector<HTMLMetaElement>(`meta[${selector}]`)!.content = value;
+    }
+    document.querySelector('#app-schema')!.textContent = JSON.stringify(seo.schema);
+  }, [locale]);
 
   function updatePages(next: PageRef[]) {
     setHistory((current) => ({
@@ -146,26 +175,26 @@ export function App() {
   }
 
   async function importFiles(files: File[]) {
-    if (activeJob.current || !files.length) return;
+    if (!toolsReady || activeJob.current || !files.length) return;
     const job: ActiveJob = { kind: 'import' };
     activeJob.current = job;
-    setBusy('Đang mở tệp…');
+    setBusy({ message: (labels) => labels.opening });
     setFeedback(undefined);
     const entries = new Map(sources);
     let usedBytes = [...entries.values()].reduce((sum, item) => sum + item.file.size, 0);
     const newPages: PageRef[] = [];
-    const issues: string[] = [];
+    const issues: { filename: string; code: ErrorCode }[] = [];
     for (const file of files) {
       const id = crypto.randomUUID();
       try {
-        if (file.size > FILE_LIMIT) throw new Error('Vượt giới hạn 60 MB mỗi tệp.');
-        if (usedBytes + file.size > SESSION_LIMIT) throw new Error('Vượt giới hạn 150 MB mỗi phiên.');
+        if (file.size > FILE_LIMIT) throw new WorkspaceError('fileLimit');
+        if (usedBytes + file.size > SESSION_LIMIT) throw new WorkspaceError('sessionLimit');
         const kind = fileKind(new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
         if (activeJob.current !== job) return;
         if (!kind || (mode === 'images' && kind === 'pdf')) {
-          throw new Error(mode === 'images' ? 'Chọn ảnh JPG hoặc PNG.' : 'Chọn tệp PDF, JPG hoặc PNG.');
+          throw new WorkspaceError(mode === 'images' ? 'imagesOnly' : 'invalidFile');
         }
-        preview.current ??= new PdfPreview();
+        preview.current ??= new toolkit.PdfPreview();
         const renderer = preview.current;
         let count = 1;
         let hasInteractiveContent = false;
@@ -175,12 +204,12 @@ export function App() {
           const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
           const pixels = bitmap.width * bitmap.height;
           bitmap.close();
-          if (pixels > 32_000_000) throw new Error('Ảnh vượt quá 32 megapixel.');
+          if (pixels > 32_000_000) throw new WorkspaceError('imageLimit');
         }
         if (activeJob.current !== job) return;
         if (!count || count + pages.length + newPages.length > PAGE_LIMIT) {
           await renderer.remove(id).catch(() => undefined);
-          throw new Error('Phiên hỗ trợ tối đa 600 trang.');
+          throw new WorkspaceError('pageLimit');
         }
         usedBytes += file.size;
         entries.set(id, { id, file, kind, hasInteractiveContent });
@@ -189,21 +218,22 @@ export function App() {
         }
       } catch (error) {
         if (activeJob.current !== job) return;
-        const detail = error instanceof Error ? error.message : '';
-        const known = ['Vượt', 'PDF này', 'Ảnh vượt', 'Phiên hỗ trợ', 'Chọn'].some((prefix) => detail.startsWith(prefix));
-        issues.push(`${file.name} — ${known ? detail : 'Không đọc được tệp. Tệp có thể bị hỏng.'}`);
+        issues.push({ filename: file.name, code: error instanceof WorkspaceError ? error.code : 'unreadable' });
       }
     }
     if (activeJob.current !== job) return;
     activeJob.current = null;
-    setBusy('');
+    setBusy(undefined);
     if (newPages.length) {
       setSources(entries);
       updatePages([...pages, ...newPages]);
     }
     if (issues.length) {
-      const extra = issues.length > 3 ? `\nCòn ${issues.length - 3} tệp chưa được thêm.` : '';
-      setFeedback({ error: true, message: issues.slice(0, 3).join('\n') + extra });
+      setFeedback({ error: true, message: (labels) => {
+        const lines = issues.slice(0, 3).map(({ filename, code }) => `${filename} — ${labels.errors[code]}`);
+        if (issues.length > 3) lines.push(labels.extraFiles(issues.length - 3));
+        return lines.join('\n');
+      } });
     }
   }
 
@@ -258,7 +288,7 @@ export function App() {
 
   function exportPdf(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (activeJob.current || !canExport) return;
+    if (!toolsReady || activeJob.current || !canExport) return;
     setFeedback(undefined);
     const zip = format === 'zip';
     const stem = filenameStem(name);
@@ -267,11 +297,11 @@ export function App() {
       if (scope === 'ranges') {
         if (zip) {
           const chunks = ranges.split(/[;\n]/).filter((group) => group.trim());
-          if (!chunks.length) throw new Error('Nhập ít nhất một nhóm trang.');
-          if (chunks.length > 50) throw new Error('Mỗi tệp ZIP hỗ trợ tối đa 50 nhóm trang.');
+          if (!chunks.length) throw new WorkspaceError('emptyGroups');
+          if (chunks.length > 50) throw new WorkspaceError('tooManyGroups');
           groups = chunks.map((group) => parseRanges(group, pages.length).map((i) => pages[i]));
           if (groups.reduce((count, group) => count + group.length, 0) > PAGE_LIMIT) {
-            throw new Error('Mỗi lần xuất hỗ trợ tối đa 600 trang, tính cả trang lặp giữa các nhóm.');
+            throw new WorkspaceError('tooManyExportPages');
           }
         } else {
           groups = [parseRanges(ranges, pages.length).map((i) => pages[i])];
@@ -281,7 +311,9 @@ export function App() {
         groups = zip ? chosen.map((page) => [page]) : [chosen];
       }
     } catch (error) {
-      setFeedback({ error: true, message: (error as Error).message });
+      const code = error instanceof WorkspaceError ? error.code : 'exportFailed';
+      const pageCount = String(pages.length);
+      setFeedback({ error: true, message: (labels) => labels.errors[code].replace('{pages}', pageCount) });
       return;
     }
 
@@ -289,35 +321,35 @@ export function App() {
     const request: ExportRequest = { groups, sources: [...ids].map((id) => sources.get(id)!), paper, name: stem, zip };
     let worker: Worker;
     try {
-      worker = new ExportWorker();
+      worker = new toolkit.ExportWorker();
     } catch {
-      setFeedback({ error: true, message: 'Trình duyệt không khởi tạo được bộ xuất PDF.' });
+      setFeedback({ error: true, message: (labels) => labels.errors.startExport });
       return;
     }
     const job: ActiveJob = { kind: 'export', cancel: () => worker.terminate() };
     activeJob.current = job;
-    setBusy('Đang tạo tệp…');
+    setBusy({ message: (labels) => labels.building });
 
     function finish(result: Feedback) {
       worker.terminate();
       activeJob.current = null;
-      setBusy('');
+      setBusy(undefined);
       setFeedback(result);
     }
 
     worker.onmessage = ({ data }: MessageEvent<ExportResponse>) => {
       if (activeJob.current !== job) return;
       if (data.type === 'progress') {
-        setBusy(data.completed === data.total ? 'Đang đóng gói tệp…' : `Đang xử lý ${data.completed}/${data.total} trang…`);
+        setBusy({ message: (labels) => data.completed === data.total ? labels.packaging : labels.progress(data.completed, data.total) });
       } else if (data.type === 'complete') {
         finishDownload(data.blob, `${stem}.${format}`);
-        finish({ message: 'Tệp đã được tạo. Kiểm tra mục tải xuống của trình duyệt.' });
+        finish({ message: (labels) => labels.success });
       } else {
-        finish({ error: true, message: data.message });
+        finish({ error: true, message: (labels) => labels.errors[data.code] });
       }
     };
     worker.onerror = () => {
-      if (activeJob.current === job) finish({ error: true, message: 'Không thể khởi động bộ xuất PDF.' });
+      if (activeJob.current === job) finish({ error: true, message: (labels) => labels.errors.startExport });
     };
     worker.postMessage(request);
   }
@@ -328,28 +360,47 @@ export function App() {
         <div className="topbar-inner">
           <div className="brand"><span className="brand-mark"><FileText size={22} /></span><span>Frond<span className="brand-pdf">PDF</span></span></div>
           <div className="top-actions">
-            <span className="privacy-badge"><ShieldCheck size={16} /> Xử lý trên thiết bị</span>
-            <button className="icon-button help-button" type="button" aria-label="Trợ giúp" onClick={() => setShowHelp(true)}><CircleHelp size={21} /></button>
+            <span className="privacy-badge"><ShieldCheck size={16} /> {text.onDevice}</span>
+            <nav className="language-switch" aria-label={text.language}>
+              {(Object.keys(localePaths) as Locale[]).map((language) => (
+                <a
+                  key={language}
+                  href={localePaths[language]}
+                  hrefLang={language}
+                  lang={language}
+                  aria-label={language === 'en' ? 'English' : 'Tiếng Việt'}
+                  aria-current={locale === language ? 'page' : undefined}
+                  onClick={(event) => {
+                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+                    event.preventDefault();
+                    if (locale === language) return;
+                    window.history.pushState(null, '', localePaths[language]);
+                    setLocale(language);
+                  }}
+                >{language.toUpperCase()}</a>
+              ))}
+            </nav>
+            <button className="icon-button help-button" type="button" aria-label={text.help} onClick={() => setShowHelp(true)}><CircleHelp size={21} /></button>
           </div>
         </div>
       </header>
 
       <main className="workspace-layout">
         <aside className="sidebar">
-          <h2>Công cụ</h2>
-          <nav aria-label="Công cụ PDF">
-            {options.map(({ id, icon: Icon, label, description }) => (
+          <h2>{text.toolsTitle}</h2>
+          <nav aria-label={text.toolsLabel}>
+            {options.map(({ id, icon: Icon }) => (
               <button type="button" key={id} className={`nav-item ${mode === id ? 'active' : ''}`} aria-pressed={mode === id} disabled={Boolean(busy)} onClick={() => chooseMode(id)}>
                 <Icon size={18} />
-                <span><strong>{label}</strong><small>{description}</small></span>
+                <span><strong>{text.tools[id][0]}</strong><small>{text.tools[id][1]}</small></span>
               </button>
             ))}
           </nav>
           <div className="session-note">
             <LockKeyhole size={17} />
-            <div><strong>Phiên riêng tư</strong><p>Tệp và thao tác chỉ tồn tại trong tab này.</p></div>
+            <div><strong>{text.privateSession}</strong><p>{text.tabOnly}</p></div>
           </div>
-          <button className="text-button clear-button" type="button" disabled={!sources.size && !busy} onClick={() => setConfirmClear(true)}><Trash2 size={16} /> Xóa phiên</button>
+          <button className="text-button clear-button" type="button" disabled={!sources.size && !busy} onClick={() => setConfirmClear(true)}><Trash2 size={16} /> {text.clearSession}</button>
         </aside>
 
         <section
@@ -371,18 +422,19 @@ export function App() {
         >
           <div className="workspace-heading">
             <div>
-              <h1 id="workspace-title">{mode === 'workspace' ? 'Sắp xếp PDF' : options.find((item) => item.id === mode)?.label}</h1>
-              <p>{mode === 'workspace' ? 'Gộp tài liệu, sắp xếp trang và xuất PDF ngay trong trình duyệt.' : mode === 'extract' ? 'Chọn các trang hoặc nhập khoảng trang để tách từ tài liệu.' : 'Sắp xếp ảnh JPG, PNG và tải xuống dưới dạng PDF.'}</p>
+              <h1 id="workspace-title">{heading}</h1>
+              <p>{lead}</p>
             </div>
-            {pages.length > 0 && <button type="button" className="button secondary heading-add" disabled={Boolean(busy)} onClick={() => input.current?.click()}><Plus size={18} /> Thêm tệp</button>}
+            {pages.length > 0 && <button type="button" className="button secondary heading-add" disabled={!toolsReady || Boolean(busy)} onClick={() => input.current?.click()}><Plus size={18} /> {text.addFiles}</button>}
           </div>
 
           <input
             ref={input}
-            aria-label="Chọn tệp để mở"
+            aria-label={text.fileInput}
             type="file"
             multiple
             hidden
+            disabled={!toolsReady}
             accept={mode === 'images' ? '.jpg,.jpeg,.png,image/jpeg,image/png' : '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'}
             onChange={(event) => {
               const files = [...(event.currentTarget.files ?? [])];
@@ -393,10 +445,10 @@ export function App() {
 
           <div className={`work-card ${fileHover ? 'file-hover' : ''}`}>
             <div className="work-card-header">
-              <h2><Layers3 size={17} /> Các trang <span className="page-count">{pages.length}</span></h2>
+              <h2><Layers3 size={17} /> {text.pages} <span className="page-count">{pages.length}</span></h2>
               <div className="history-actions">
-                <button type="button" className="icon-button" title="Hoàn tác" aria-label="Hoàn tác" disabled={!past.length || Boolean(busy)} onClick={undo}><Undo2 size={18} /></button>
-                <button type="button" className="icon-button" title="Làm lại" aria-label="Làm lại" disabled={!future.length || Boolean(busy)} onClick={redo}><RotateCcw className="flipped" size={17} /></button>
+                <button type="button" className="icon-button" title={text.undo} aria-label={text.undo} disabled={!past.length || Boolean(busy)} onClick={undo}><Undo2 size={18} /></button>
+                <button type="button" className="icon-button" title={text.redo} aria-label={text.redo} disabled={!future.length || Boolean(busy)} onClick={redo}><RotateCcw className="flipped" size={17} /></button>
               </div>
             </div>
 
@@ -407,20 +459,21 @@ export function App() {
                   <span className="art-document art-pdf"><FileText size={33} strokeWidth={1.6} /><span>PDF</span></span>
                   <span className="art-plus"><Plus size={16} strokeWidth={2.6} /></span>
                 </div>
-                <h3>{fileHover ? 'Thả tệp để mở' : 'Kéo thả tệp vào đây'}</h3>
-                <p>{mode === 'images' ? 'JPG và PNG' : 'PDF, JPG và PNG'} · Tối đa 60 MB mỗi tệp</p>
-                <button type="button" className="button primary" disabled={Boolean(busy)} onClick={() => input.current?.click()}><Plus size={18} /> Chọn tệp</button>
+                <h3>{fileHover ? text.drop : text.drag}</h3>
+                <p>{mode === 'images' ? text.imagesOnly : text.accepted} · {text.maxFile}</p>
+                <button type="button" className="button primary" disabled={!toolsReady || Boolean(busy)} onClick={() => input.current?.click()}><Plus size={18} /> {text.chooseFiles}</button>
+                {!toolsReady && <p className="toolkit-status" role={toolkit === 'failed' ? 'alert' : 'status'}>{toolkit === 'failed' ? text.toolsUnavailable : text.loadingTools}</p>}
               </div>
             ) : (
               <>
                 <div className="selection-toolbar">
                   <label className="check-label">
                     <input type="checkbox" checked={selectedPages.length === pages.length} disabled={Boolean(busy)} onChange={(event) => setSelected(event.target.checked ? new Set(pages.map((page) => page.id)) : new Set())} />
-                    {selectedPages.length ? `Đã chọn ${selectedPages.length} trang` : 'Chọn tất cả'}
+                    {selectedPages.length ? text.selectedCount(selectedPages.length) : text.selectAll}
                   </label>
                   <div className="selection-actions">
-                    <button type="button" className="text-button" disabled={!selectedPages.length || Boolean(busy)} onClick={() => rotate(selected)}><RotateCw size={16} /> Xoay</button>
-                    <button type="button" className="text-button" disabled={!selectedPages.length || Boolean(busy)} onClick={() => remove(selected)}><Trash2 size={16} /> Xóa</button>
+                    <button type="button" className="text-button" disabled={!selectedPages.length || Boolean(busy)} onClick={() => rotate(selected)}><RotateCw size={16} /> {text.rotate}</button>
+                    <button type="button" className="text-button" disabled={!selectedPages.length || Boolean(busy)} onClick={() => remove(selected)}><Trash2 size={16} /> {text.remove}</button>
                   </div>
                 </div>
                 <ol className="page-grid">
@@ -445,23 +498,23 @@ export function App() {
                       >
                         <div className="page-card-top">
                           <label className="check-label">
-                            <input type="checkbox" aria-label={`Chọn trang ${index + 1}`} checked={selected.has(page.id)} disabled={Boolean(busy)} onChange={() => select(page.id)} />
+                            <input type="checkbox" aria-label={text.selectPage(index + 1)} checked={selected.has(page.id)} disabled={Boolean(busy)} onChange={() => select(page.id)} />
                             <span>{index + 1}</span>
                           </label>
-                          <span className="drag-handle" title="Kéo để đổi thứ tự" draggable={!busy}
+                          <span className="drag-handle" title={text.dragHandle} draggable={!busy}
                             onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData(PAGE_DRAG, page.id); }}
                             onDragEnd={() => setDropPage(undefined)}
                           ><GripVertical size={17} /></span>
                         </div>
-                        <button type="button" className="thumbnail-button" aria-label={`Xem trước trang ${index + 1}`} onClick={() => setPreviewId(page.id)}>
-                          <PagePreview page={page} source={source} renderer={preview.current!} />
+                        <button type="button" className="thumbnail-button" aria-label={text.previewPage(index + 1)} onClick={() => setPreviewId(page.id)}>
+                          <PagePreview page={page} source={source} renderer={preview.current!} unavailableLabel={text.unavailablePreview} />
                         </button>
                         <div className="page-caption" title={source.file.name}>{source.file.name}</div>
                         <div className="page-actions">
-                          <button type="button" className="icon-button" title="Đưa về trước" aria-label={`Đưa trang ${index + 1} về trước`} disabled={index === 0 || Boolean(busy)} onClick={() => move(page.id, index - 1)}><ArrowLeft size={15} /></button>
-                          <button type="button" className="icon-button" title="Đưa về sau" aria-label={`Đưa trang ${index + 1} về sau`} disabled={index === pages.length - 1 || Boolean(busy)} onClick={() => move(page.id, index + 1)}><ArrowRight size={15} /></button>
-                          <button type="button" className="icon-button" title="Xoay 90°" aria-label={`Xoay trang ${index + 1}`} disabled={Boolean(busy)} onClick={() => rotate(new Set([page.id]))}><RotateCw size={15} /></button>
-                          <button type="button" className="icon-button" title="Xóa trang" aria-label={`Xóa trang ${index + 1}`} disabled={Boolean(busy)} onClick={() => remove(new Set([page.id]))}><X size={16} /></button>
+                          <button type="button" className="icon-button" title={text.moveEarlier} aria-label={text.movePageEarlier(index + 1)} disabled={index === 0 || Boolean(busy)} onClick={() => move(page.id, index - 1)}><ArrowLeft size={15} /></button>
+                          <button type="button" className="icon-button" title={text.moveLater} aria-label={text.movePageLater(index + 1)} disabled={index === pages.length - 1 || Boolean(busy)} onClick={() => move(page.id, index + 1)}><ArrowRight size={15} /></button>
+                          <button type="button" className="icon-button" title={text.rotateDegrees} aria-label={text.rotatePage(index + 1)} disabled={Boolean(busy)} onClick={() => rotate(new Set([page.id]))}><RotateCw size={15} /></button>
+                          <button type="button" className="icon-button" title={text.remove} aria-label={text.removePage(index + 1)} disabled={Boolean(busy)} onClick={() => remove(new Set([page.id]))}><X size={16} /></button>
                         </div>
                       </li>
                     );
@@ -469,93 +522,91 @@ export function App() {
                 </ol>
               </>
             )}
-            {feedback && <div className={`feedback ${feedback.error ? 'feedback-error' : ''}`} role={feedback.error ? 'alert' : 'status'}>{feedback.error ? <CircleHelp size={17} /> : <Check size={17} />}<span>{feedback.message}</span></div>}
-            <div className="work-card-footer"><File size={15} /> {currentSources.size} tệp nguồn <span aria-hidden="true">·</span> {pages.length} trang</div>
+            {feedback && <div className={`feedback ${feedback.error ? 'feedback-error' : ''}`} role={feedback.error ? 'alert' : 'status'}>{feedback.error ? <CircleHelp size={17} /> : <Check size={17} />}<span>{feedback.message(text)}</span></div>}
+            <div className="work-card-footer"><File size={15} /> {text.sourceCount(currentSources.size)} <span aria-hidden="true">·</span> {text.pageCount(pages.length)}</div>
           </div>
         </section>
 
         <aside className="export-panel" aria-labelledby="export-title">
           <div className="export-heading">
             <span className="export-symbol"><Download size={20} /></span>
-            <div><h2 id="export-title">Xuất PDF</h2><p>Tải kết quả về thiết bị</p></div>
+            <div><h2 id="export-title">{text.exportTitle}</h2><p>{text.exportSubtitle}</p></div>
           </div>
           <form onSubmit={exportPdf}>
             <fieldset disabled={Boolean(busy)}>
-              <label className="field">Tên tệp
+              <label className="field">{text.filename}
                 <span className="filename-field"><input value={name} maxLength={124} onChange={(event) => setName(event.target.value)} /><span>.{format}</span></span>
               </label>
-              <label className="field">Trang xuất
+              <label className="field">{text.exportPages}
                 <span className="select-field">
                   <select value={scope} onChange={(event) => setScope(event.target.value as Scope)}>
-                    <option value="all">Tất cả các trang</option>
-                    <option value="selected">Trang đã chọn ({selectedPages.length})</option>
-                    <option value="ranges">Nhập khoảng trang</option>
+                    <option value="all">{text.allPages}</option>
+                    <option value="selected">{text.chosenPages(selectedPages.length)}</option>
+                    <option value="ranges">{text.enterRanges}</option>
                   </select>
                   <ChevronDown size={16} />
                 </span>
               </label>
               {scope === 'ranges' && (
-                <label className="field">{format === 'zip' ? 'Nhóm trang' : 'Khoảng trang'}
+                <label className="field">{format === 'zip' ? text.groups : text.ranges}
                   <textarea rows={format === 'zip' ? 3 : 2} value={ranges} placeholder={format === 'zip' ? '1–3; 4–6; 7, 9' : '1–3, 7, 10–12'} onChange={(event) => setRanges(event.target.value)} />
-                  <small>{format === 'zip' ? 'Dùng dấu chấm phẩy hoặc xuống dòng để tách nhóm.' : 'Số trang tính theo thứ tự đang hiển thị.'}</small>
+                  <small>{format === 'zip' ? text.groupHint : text.rangeHint}</small>
                 </label>
               )}
-              <label className="field">Định dạng
+              <label className="field">{text.format}
                 <span className="select-field">
                   <select value={format} onChange={(event) => setFormat(event.target.value as 'pdf' | 'zip')}>
-                    <option value="pdf">Một tệp PDF</option>
-                    <option value="zip">{scope === 'ranges' ? 'ZIP · Mỗi nhóm một PDF' : 'ZIP · Mỗi trang một PDF'}</option>
+                    <option value="pdf">{text.singlePdf}</option>
+                    <option value="zip">{scope === 'ranges' ? text.zipGroups : text.zipPages}</option>
                   </select>
                   <ChevronDown size={16} />
                 </span>
               </label>
-              {hasImages && <label className="field">Khổ trang ảnh
+              {hasImages && <label className="field">{text.paper}
                 <span className="select-field"><select value={paper} onChange={(event) => setPaper(event.target.value as PaperSize)}>
-                  <option value="original">Theo kích thước ảnh</option><option value="a4">A4</option>
+                  <option value="original">{text.originalSize}</option><option value="a4">A4</option>
                 </select><ChevronDown size={16} /></span>
               </label>}
             </fieldset>
-            {hasInteractiveContent && <p className="export-notice">Tài liệu nguồn có form hoặc chữ ký số. Kiểm tra bản xuất vì những phần này có thể thay đổi.</p>}
-            <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {format === 'zip' ? 'Tải ZIP' : 'Tải PDF'}</button>
-            {busy && <p className="export-progress" role="status">{busy}</p>}
+            {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
+            <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
+            {busy && <p className="export-progress" role="status">{busy.message(text)}</p>}
             {busy && activeJob.current?.kind === 'export' && (
               <button className="text-button cancel-export" type="button" onClick={() => {
                 activeJob.current?.cancel?.();
                 activeJob.current = null;
-                setBusy('');
-                setFeedback({ message: 'Đã hủy xuất tệp.' });
-              }}>Hủy xuất tệp</button>
+                setBusy(undefined);
+                setFeedback({ message: (labels) => labels.exportCanceled });
+              }}>{text.cancelExport}</button>
             )}
           </form>
-          <div className="export-privacy"><LockKeyhole size={15} /> Tệp được xử lý ngay trong tab</div>
+          <div className="export-privacy"><LockKeyhole size={15} /> {text.exportPrivacy}</div>
         </aside>
       </main>
 
-      <footer className="site-footer"><span>FrondPDF</span><button type="button" className="text-button" onClick={() => setShowHelp(true)}>Cách sử dụng</button></footer>
+      <footer className="site-footer"><span>FrondPDF</span><button type="button" className="text-button" onClick={() => setShowHelp(true)}>{text.howTo}</button></footer>
 
-      {showHelp && <Dialog title="Cách sử dụng" close={() => setShowHelp(false)}>
+      {showHelp && <Dialog closeLabel={text.close} title={text.howTo} close={() => setShowHelp(false)}>
         <ol className="help-list">
-          <li>Chọn hoặc kéo vào tệp PDF, JPG hay PNG.</li>
-          <li>Kéo tay nắm hoặc dùng nút di chuyển trên từng trang. Bấm vào ảnh thu nhỏ để xem trước.</li>
-          <li>Chọn các trang cần xuất và tải PDF hoặc ZIP về thiết bị.</li>
+          {text.helpSteps.map((step) => <li key={step}>{step}</li>)}
         </ol>
-        <p>Tải lại, đóng tab hoặc bấm Xóa phiên sẽ xóa phiên làm việc. Tệp bạn đã tải xuống được lưu theo cài đặt của trình duyệt.</p>
-        <p>Giới hạn mỗi phiên là 150 MB và 600 trang. Ứng dụng hỗ trợ ảnh đến 32 megapixel và PDF không mã hóa.</p>
+        <p>{text.helpSession}</p>
+        <p>{text.helpLimits}</p>
       </Dialog>}
 
-      {confirmClear && <Dialog title="Xóa phiên làm việc?" close={() => setConfirmClear(false)}>
-        <p>Tệp đang mở và lịch sử thao tác trong tab sẽ bị xóa.</p>
+      {confirmClear && <Dialog closeLabel={text.close} title={text.clearQuestion} close={() => setConfirmClear(false)}>
+        <p>{text.clearNotice}</p>
         <div className="dialog-actions">
-          <button type="button" className="button secondary" onClick={() => setConfirmClear(false)}>Quay lại</button>
-          <button type="button" className="button danger" onClick={clearSession}><Trash2 size={17} /> Xóa phiên</button>
+          <button type="button" className="button secondary" onClick={() => setConfirmClear(false)}>{text.goBack}</button>
+          <button type="button" className="button danger" onClick={clearSession}><Trash2 size={17} /> {text.clearSession}</button>
         </div>
       </Dialog>}
 
-      {previewPage && <Dialog title={`Trang ${previewIndex + 1} / ${pages.length}`} close={() => setPreviewId(undefined)}>
-        <PagePreview key={previewPage.id} page={previewPage} source={sources.get(previewPage.sourceId)!} renderer={preview.current!} large />
+      {previewPage && <Dialog closeLabel={text.close} title={text.previewPosition(previewIndex + 1, pages.length)} close={() => setPreviewId(undefined)}>
+        <PagePreview key={previewPage.id} page={previewPage} source={sources.get(previewPage.sourceId)!} renderer={preview.current!} unavailableLabel={text.unavailablePreview} large />
         <div className="dialog-actions preview-navigation">
-          <button type="button" className="button secondary" disabled={previewIndex === 0} onClick={() => setPreviewId(pages[previewIndex - 1].id)}><ArrowUp size={16} /> Trang trước</button>
-          <button type="button" className="button secondary" disabled={previewIndex === pages.length - 1} onClick={() => setPreviewId(pages[previewIndex + 1].id)}>Trang sau <ArrowDown size={16} /></button>
+          <button type="button" className="button secondary" disabled={previewIndex === 0} onClick={() => setPreviewId(pages[previewIndex - 1].id)}><ArrowUp size={16} /> {text.previousPage}</button>
+          <button type="button" className="button secondary" disabled={previewIndex === pages.length - 1} onClick={() => setPreviewId(pages[previewIndex + 1].id)}>{text.nextPage} <ArrowDown size={16} /></button>
         </div>
       </Dialog>}
     </div>

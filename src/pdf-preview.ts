@@ -1,5 +1,6 @@
 import { getDocument, PDFWorker, type PDFDocumentLoadingTask } from 'pdfjs-dist';
 import PreviewWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
+import { WorkspaceError } from './workspace-error';
 
 const bundledFiles = import.meta.glob<string>([
   '../node_modules/pdfjs-dist/cmaps/*.bcmap',
@@ -11,7 +12,7 @@ const bundledAssets = new Map(Object.entries(bundledFiles).map(([path, value]) =
 class LocalPdfAssets {
   async fetch({ filename }: { filename: string }): Promise<Uint8Array<ArrayBuffer>> {
     const url = bundledAssets.get(filename);
-    if (!url) throw new Error('Tài nguyên PDF không có trong bản dựng.');
+    if (!url) throw new Error('PDF resource missing from the build.');
     const base64 = url.slice(url.indexOf(',') + 1);
     return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
   }
@@ -39,7 +40,7 @@ export class PdfPreview {
       const { info } = await pdf.getMetadata();
       const metadata = info as Record<string, unknown>;
       if (metadata.EncryptFilterName || metadata.IsEncrypted) {
-        throw new Error('PDF này có mã hóa hoặc mật khẩu.');
+        throw new WorkspaceError('encrypted');
       }
       return {
         count: pdf.numPages,
@@ -49,7 +50,7 @@ export class PdfPreview {
       this.tasks.delete(id);
       void task.destroy().catch(() => undefined);
       if (error instanceof Error && error.name === 'PasswordException') {
-        throw new Error('PDF này có mã hóa hoặc mật khẩu.');
+        throw new WorkspaceError('encrypted');
       }
       throw error;
     }
