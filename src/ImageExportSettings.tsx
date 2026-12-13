@@ -6,15 +6,16 @@ interface Props {
   text: Copy;
   layout: ImageLayoutOptions;
   quality: ImageQuality;
+  showQuality: boolean;
   onLayoutChange: (options: ImageLayoutOptions) => void;
   onQualityChange: (quality: ImageQuality) => void;
 }
 
-export function ImageExportSettings({ text, layout, quality, onLayoutChange, onQualityChange }: Props) {
+export function ImageExportSettings({ text, layout, quality, showQuality, onLayoutChange, onQualityChange }: Props) {
   const error = imageLayoutError(layout);
   return (
     <div className="image-export-settings">
-      <label className="field">{text.imageQuality}
+      {showQuality && <label className="field">{text.imageQuality}
         <span className="select-field">
           <select value={quality} onChange={(event) => onQualityChange(event.target.value as ImageQuality)}>
             <option value="full">{text.fullResolution}</option>
@@ -23,7 +24,7 @@ export function ImageExportSettings({ text, layout, quality, onLayoutChange, onQ
           </select>
           <ChevronDown size={16} />
         </span>
-      </label>
+      </label>}
       <label className="field">{text.paper}
         <span className="select-field">
           <select value={layout.paper} onChange={(event) => onLayoutChange({ ...layout, paper: event.target.value as Paper })}>

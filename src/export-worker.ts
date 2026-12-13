@@ -5,7 +5,7 @@ import type { ErrorCode } from './locale';
 import { WorkspaceError } from './workspace-error';
 import { imagePresets, imageRasterSize, layoutImage, paintImage, type ImageLayoutOptions, type ImageQuality } from './image-layout';
 
-export interface ExportRequest {
+export interface PdfExportRequest {
   groups: PageRef[][];
   sources: SourceFile[];
   imageLayout: ImageLayoutOptions;
@@ -13,6 +13,8 @@ export interface ExportRequest {
   name: string;
   zip: boolean;
 }
+
+export type ExportRequest = PdfExportRequest | { images: File[] };
 
 export type ExportResponse =
   | { type: 'progress'; completed: number; total: number }
@@ -63,6 +65,13 @@ async function addImage(output: PDFDocument, source: SourceFile, angle: number, 
 self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
   const send = (response: ExportResponse) => self.postMessage(response);
   try {
+    if ('images' in data) {
+      const entries: [string, Uint8Array][] = [];
+      for (const file of data.images) entries.push([file.name, new Uint8Array(await file.arrayBuffer())]);
+      const zip = zipSync(Object.fromEntries(entries), { level: 0 });
+      send({ type: 'complete', blob: new Blob([new Uint8Array(zip)], { type: 'application/zip' }) });
+      return;
+    }
     const { groups, sources, imageLayout, imageQuality, name, zip } = data;
     const sourceById = new Map(sources.map((source) => [source.id, source]));
     const pdfById = new Map<string, PDFDocument>();

@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import { FileText } from 'lucide-react';
 import type { PageRef, SourceFile } from './pages';
 import type { PdfPreview } from './pdf-preview';
-import { layoutImage, paintImage, type ImageLayoutOptions } from './image-layout';
+import type { ImageLayoutOptions } from './image-layout';
+import { drawImagePage } from './page-raster';
 
 interface Props {
   page: PageRef;
@@ -11,31 +12,6 @@ interface Props {
   unavailableLabel: string;
   imageLayout?: ImageLayoutOptions;
   large?: boolean;
-}
-
-async function drawImage(
-  source: SourceFile, rotation: number, options: ImageLayoutOptions,
-  canvas: HTMLCanvasElement, limit: number, signal: AbortSignal,
-) {
-  const bitmap = await createImageBitmap(source.file, { imageOrientation: 'from-image' });
-  try {
-    if (signal.aborted) return;
-    const { page, image, visible } = layoutImage(bitmap, rotation, options);
-    const scale = limit / Math.max(page.width, page.height);
-    canvas.width = Math.max(1, Math.round(page.width * scale));
-    canvas.height = Math.max(1, Math.round(page.height * scale));
-    const context = canvas.getContext('2d');
-    if (!context) throw new Error('Canvas unavailable');
-    context.fillStyle = '#fff';
-    context.fillRect(0, 0, canvas.width, canvas.height);
-    context.scale(canvas.width / page.width, canvas.height / page.height);
-    context.beginPath();
-    context.rect(visible.x, visible.y, visible.width, visible.height);
-    context.clip();
-    paintImage(context, bitmap, rotation, image);
-  } finally {
-    bitmap.close();
-  }
 }
 
 export function PagePreview({ page, source, renderer, unavailableLabel, imageLayout, large = false }: Props) {
@@ -59,7 +35,7 @@ export function PagePreview({ page, source, renderer, unavailableLabel, imageLay
     setResult('pending');
     const drawing = source.kind === 'pdf'
       ? renderer.draw(source.id, page.index, page.rotation, target, limit, controller.signal)
-      : drawImage(source, page.rotation, imageLayout!, target, limit, controller.signal);
+      : drawImagePage(source.file, page.rotation, imageLayout!, target, limit, controller.signal);
     void drawing.then(() => {
       if (!controller.signal.aborted) setResult('ready');
     }, () => {

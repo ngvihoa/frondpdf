@@ -17,6 +17,55 @@ async function downloadedBytes(download: Download) {
   return Buffer.concat(chunks);
 }
 
+test('exports a selected page as PNG and a page range as a JPG ZIP while offline', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  await page.locator('input[type=file]').setInputFiles({
+    name: 'source.pdf', mimeType: 'application/pdf', buffer: await pdfFixture(),
+  });
+  await page.getByRole('button', { name: 'Move page 2 earlier' }).click();
+  await page.getByRole('button', { name: 'Rotate page 1' }).click();
+  await page.getByRole('checkbox', { name: 'Select page 1', exact: true }).check();
+  await page.getByLabel('Pages to export').selectOption('selected');
+  await page.getByLabel('Format').selectOption('png');
+  await page.getByLabel('Image resolution').selectOption('72');
+
+  async function downloadImages() {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download images' }).click();
+    const download = await pending;
+    return { name: download.suggestedFilename(), bytes: await downloadedBytes(download) };
+  }
+
+  const single = await downloadImages();
+  expect(single.name).toBe('frondpdf.png');
+  expect(single.bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  expect([single.bytes.readUInt32BE(16), single.bytes.readUInt32BE(20)]).toEqual([320, 202]);
+
+  await page.getByLabel('Pages to export').selectOption('ranges');
+  await page.getByRole('textbox', { name: /^Page ranges/ }).fill('2, 1');
+  await page.getByLabel('Format').selectOption('jpg');
+  await page.getByLabel('Image resolution').selectOption('150');
+  const archive = await downloadImages();
+  expect(archive.name).toBe('frondpdf.zip');
+  const files = unzipSync(archive.bytes);
+  expect(Object.keys(files)).toEqual(['frondpdf-001.jpg', 'frondpdf-002.jpg']);
+  const dimensions = await page.evaluate(async (images) => {
+    return Promise.all(images.map(async (bytes) => {
+      const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: 'image/jpeg' }));
+      const dimensions = [bitmap.width, bitmap.height];
+      bitmap.close();
+      return dimensions;
+    }));
+  }, Object.values(files).map((bytes) => [...bytes]));
+  expect(dimensions).toEqual([[667, 421], [419, 667]]);
+  expect(requests).toEqual([]);
+});
+
 test('merges a PDF and an image offline and clears the session', async ({ context, page }) => {
   const response = await page.goto('/', { waitUntil: 'networkidle' });
   expect(response?.headers()['content-security-policy']).toContain("connect-src 'none'");

@@ -1,6 +1,7 @@
 import { getDocument, PDFWorker, type PDFDocumentLoadingTask } from 'pdfjs-dist';
 import PreviewWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
 import { WorkspaceError } from './workspace-error';
+import { canvasDimensions, type RasterSize } from './page-raster';
 
 const bundledFiles = import.meta.glob<string>([
   '../node_modules/pdfjs-dist/cmaps/*.bcmap',
@@ -62,18 +63,18 @@ export class PdfPreview {
     await task?.destroy();
   }
 
-  async draw(id: string, index: number, rotation: number, canvas: HTMLCanvasElement, limit: number, signal: AbortSignal) {
+  async draw(id: string, index: number, rotation: number, canvas: HTMLCanvasElement, size: RasterSize, signal: AbortSignal) {
     const task = this.tasks.get(id);
-    if (!task) return;
+    if (!task) throw new WorkspaceError('unreadable');
     const pdf = await task.promise;
     const page = await pdf.getPage(index + 1);
-    if (signal.aborted) return;
+    signal.throwIfAborted();
     const angle = (page.rotate + rotation) % 360;
     const natural = page.getViewport({ scale: 1, rotation: angle });
-    const scale = limit / Math.max(natural.width, natural.height);
+    const { width, height, scale } = canvasDimensions(natural.width, natural.height, size);
     const viewport = page.getViewport({ scale, rotation: angle });
-    canvas.width = Math.max(1, Math.ceil(viewport.width));
-    canvas.height = Math.max(1, Math.ceil(viewport.height));
+    canvas.width = width;
+    canvas.height = height;
     const render = page.render({ canvas, viewport });
     const cancel = () => render.cancel();
     signal.addEventListener('abort', cancel, { once: true });
