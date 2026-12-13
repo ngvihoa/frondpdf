@@ -5,17 +5,29 @@ import vercel from './vercel.json' with { type: 'json' };
 export default defineConfig({
   base: './',
   worker: { format: 'es' },
-  build: { license: true },
+  build: { license: { fileName: 'third-party-licenses.md' } },
   plugins: [{
-    name: 'pdf-asset-notices',
+    name: 'pdf-distribution-notices',
     apply: 'build',
     generateBundle() {
       const paths = [
-        'LICENSE', 'cmaps/LICENSE', 'standard_fonts/LICENSE_FOXIT', 'standard_fonts/LICENSE_LIBERATION',
-        'wasm/LICENSE_JBIG2', 'wasm/LICENSE_OPENJPEG', 'wasm/LICENSE_PDFJS_JBIG2', 'wasm/LICENSE_PDFJS_OPENJPEG',
+        'pdfjs-dist/LICENSE',
+        'pdfjs-dist/cmaps/LICENSE',
+        'pdfjs-dist/standard_fonts/LICENSE_FOXIT',
+        'pdfjs-dist/standard_fonts/LICENSE_LIBERATION',
+        'pdfjs-dist/wasm/LICENSE_JBIG2',
+        'pdfjs-dist/wasm/LICENSE_OPENJPEG',
+        'pdfjs-dist/wasm/LICENSE_PDFJS_JBIG2',
+        'pdfjs-dist/wasm/LICENSE_PDFJS_OPENJPEG',
+        'pdf-lib/LICENSE.md',
+        '@pdf-lib/standard-fonts/LICENSE.md',
+        '@pdf-lib/upng/LICENSE',
+        'pako/LICENSE',
+        'tslib/LICENSE.txt',
+        'fflate/LICENSE',
       ];
       const source = paths.map((path) =>
-        `pdfjs-dist/${path}\n\n${readFileSync(new URL(`./node_modules/pdfjs-dist/${path}`, import.meta.url), 'utf8')}`,
+        `${path}\n\n${readFileSync(new URL(`./node_modules/${path}`, import.meta.url), 'utf8')}`,
       ).join('\n\n');
       this.emitFile({ type: 'asset', fileName: 'pdf-asset-licenses.txt', source });
     },

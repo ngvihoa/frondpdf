@@ -1,0 +1,24 @@
+# Third-party credits
+
+## Application libraries
+
+| Project | Use in FrondPDF | License |
+| --- | --- | --- |
+| [Mozilla PDF.js](https://github.com/mozilla/pdf.js) | PDF parsing and preview rendering | Apache-2.0 |
+| [pdf-lib](https://github.com/Hopding/pdf-lib) | PDF page copying, image embedding, and export | MIT |
+| [fflate](https://github.com/101arrowz/fflate) | ZIP export | MIT |
+| [React and React DOM](https://github.com/react/react) | User interface | MIT |
+| [Lucide](https://github.com/lucide-icons/lucide) | Interface icons | ISC, with MIT for icons derived from [Feather](https://github.com/feathericons/feather) by Cole Bemis and contributors |
+
+## Visual and PDF assets
+
+- The [FrondPDF favicon](../public/favicon.svg) is a project-local SVG. The app's document illustration is composed with CSS and Lucide icons.
+- The interface uses installed system fonts. The fonts and CMaps bundled by PDF.js are used for rendering documents. The font credits include the PDFium/Foxit font assets and Liberation Sans. The PDF.js decoder assets also include JBIG2 and OpenJPEG components.
+
+## Development tools
+
+[Vite](https://vite.dev/) (MIT) builds the app, [TypeScript](https://www.typescriptlang.org/) (Apache-2.0) checks types, and [Playwright](https://playwright.dev/) (Apache-2.0) runs browser tests. [Vercel](https://vercel.com/) hosts the production site.
+
+## Distributed notices
+
+The production build publishes [application bundle notices](https://frondpdf.vercel.app/third-party-licenses.md) and [PDF asset and export worker notices](https://frondpdf.vercel.app/pdf-asset-licenses.txt). The latter includes the upstream CMap, font, and decoder notices from `pdfjs-dist`, plus the notices for pdf-lib, fflate, and their bundled worker dependencies.
