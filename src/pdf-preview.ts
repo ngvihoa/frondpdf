@@ -1,0 +1,92 @@
+import { getDocument, PDFWorker, type PDFDocumentLoadingTask } from 'pdfjs-dist';
+import PreviewWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
+
+const bundledFiles = import.meta.glob<string>([
+  '../node_modules/pdfjs-dist/cmaps/*.bcmap',
+  '../node_modules/pdfjs-dist/standard_fonts/*.{pfb,ttf}',
+  '../node_modules/pdfjs-dist/wasm/{jbig2,openjpeg}.wasm',
+], { eager: true, import: 'default', query: '?url&inline' });
+const bundledAssets = new Map(Object.entries(bundledFiles).map(([path, value]) => [path.split('/').at(-1), value]));
+
+class LocalPdfAssets {
+  async fetch({ filename }: { filename: string }): Promise<Uint8Array<ArrayBuffer>> {
+    const url = bundledAssets.get(filename);
+    if (!url) throw new Error('Tài nguyên PDF không có trong bản dựng.');
+    const base64 = url.slice(url.indexOf(',') + 1);
+    return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
+  }
+}
+
+export class PdfPreview {
+  private readonly port = new PreviewWorker();
+  private readonly worker = PDFWorker.create({ port: this.port });
+  private readonly tasks = new Map<string, PDFDocumentLoadingTask>();
+
+  async open(id: string, file: File) {
+    const task = getDocument({
+      data: new Uint8Array(await file.arrayBuffer()),
+      worker: this.worker,
+      BinaryDataFactory: LocalPdfAssets,
+      useWorkerFetch: false,
+      useSystemFonts: true,
+      enableXfa: false,
+      maxImageSize: 32_000_000,
+      canvasMaxAreaInBytes: 64_000_000,
+    });
+    this.tasks.set(id, task);
+    try {
+      const pdf = await task.promise;
+      const { info } = await pdf.getMetadata();
+      const metadata = info as Record<string, unknown>;
+      if (metadata.EncryptFilterName || metadata.IsEncrypted) {
+        throw new Error('PDF này có mã hóa hoặc mật khẩu.');
+      }
+      return {
+        count: pdf.numPages,
+        hasInteractiveContent: Boolean(metadata.IsAcroFormPresent || metadata.IsXFAPresent || metadata.IsSignaturesPresent),
+      };
+    } catch (error) {
+      this.tasks.delete(id);
+      void task.destroy().catch(() => undefined);
+      if (error instanceof Error && error.name === 'PasswordException') {
+        throw new Error('PDF này có mã hóa hoặc mật khẩu.');
+      }
+      throw error;
+    }
+  }
+
+  async remove(id: string) {
+    const task = this.tasks.get(id);
+    this.tasks.delete(id);
+    await task?.destroy();
+  }
+
+  async draw(id: string, index: number, rotation: number, canvas: HTMLCanvasElement, limit: number, signal: AbortSignal) {
+    const task = this.tasks.get(id);
+    if (!task) return;
+    const pdf = await task.promise;
+    const page = await pdf.getPage(index + 1);
+    if (signal.aborted) return;
+    const angle = (page.rotate + rotation) % 360;
+    const natural = page.getViewport({ scale: 1, rotation: angle });
+    const scale = limit / Math.max(natural.width, natural.height);
+    const viewport = page.getViewport({ scale, rotation: angle });
+    canvas.width = Math.max(1, Math.ceil(viewport.width));
+    canvas.height = Math.max(1, Math.ceil(viewport.height));
+    const render = page.render({ canvas, viewport });
+    const cancel = () => render.cancel();
+    signal.addEventListener('abort', cancel, { once: true });
+    try {
+      await render.promise;
+    } finally {
+      signal.removeEventListener('abort', cancel);
+      page.cleanup();
+    }
+  }
+
+  destroy() {
+    this.tasks.clear();
+    this.worker.destroy();
+    this.port.terminate();
+  }
+}
