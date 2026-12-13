@@ -4,6 +4,7 @@ import type { PageRef, SourceFile } from './pages';
 import type { PdfPreview } from './pdf-preview';
 import type { ImageLayoutOptions } from './image-layout';
 import { drawImagePage } from './page-raster';
+import { paintPageNumber, type PageNumber } from './page-numbering';
 
 interface Props {
   page: PageRef;
@@ -11,10 +12,11 @@ interface Props {
   renderer: PdfPreview;
   unavailableLabel: string;
   imageLayout?: ImageLayoutOptions;
+  pageNumber?: PageNumber;
   large?: boolean;
 }
 
-export function PagePreview({ page, source, renderer, unavailableLabel, imageLayout, large = false }: Props) {
+export function PagePreview({ page, source, renderer, unavailableLabel, imageLayout, pageNumber, large = false }: Props) {
   const preview = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const [visible, setVisible] = useState(large);
@@ -36,8 +38,10 @@ export function PagePreview({ page, source, renderer, unavailableLabel, imageLay
     const drawing = source.kind === 'pdf'
       ? renderer.draw(source.id, page.index, page.rotation, target, limit, controller.signal)
       : drawImagePage(source.file, page.rotation, imageLayout!, target, limit, controller.signal);
-    void drawing.then(() => {
-      if (!controller.signal.aborted) setResult('ready');
+    void drawing.then((size) => {
+      if (controller.signal.aborted) return;
+      if (pageNumber) paintPageNumber(target, pageNumber, size);
+      setResult('ready');
     }, () => {
       if (!controller.signal.aborted) setResult('error');
     });
@@ -46,7 +50,7 @@ export function PagePreview({ page, source, renderer, unavailableLabel, imageLay
       target.width = 1;
       target.height = 1;
     };
-  }, [source, renderer, page.index, page.rotation, imageLayout, visible, large]);
+  }, [source, renderer, page.index, page.rotation, imageLayout, pageNumber, visible, large]);
 
   return (
     <div className={large ? 'preview-surface preview-surface-large' : 'preview-surface'} ref={preview}>
