@@ -36,6 +36,8 @@ Có thể đặt biến `PDF_TOOL_BROWSER_CHANNEL` thành `chrome` hoặc `msedg
 
 ## Deploy lên Vercel
 
+Repo `ngvihoa/gon-pdf` được kết nối với dự án `gon-pdf` trong workspace `ngvihoas-projects`. Vercel nhận thay đổi trên nhánh `main` để build production.
+
 Import repo vào Vercel với Root Directory trỏ đến thư mục chứa `package.json`, hoặc chạy `npx vercel --prod` từ thư mục dự án sau khi đăng nhập. File `vercel.json` chọn Vite, chạy `npm run build` và phục vụ `dist/`. Chọn Node.js 24 trong Project Settings nếu Vercel yêu cầu. Ứng dụng không cần biến môi trường, dịch vụ lưu trữ hoặc Vercel Functions.
 
 Mở URL deployment bằng một tab mới, chờ trang tải xong rồi tắt kết nối mạng. Thử nhập PDF và ảnh, đổi thứ tự, tải PDF và mở bản xuất để kiểm tra.
