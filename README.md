@@ -38,5 +38,6 @@ See [third-party credits](docs/third-party.md) for asset provenance, licenses, a
 ## Documentation and feedback
 
 - [Development, testing, and deployment](docs/development.md)
-- [Architecture, session data, and roadmap](docs/architecture.md)
+- [Architecture and session data](docs/architecture.md)
+- [Roadmap and feature tickets](docs/roadmap.md)
 - [Report a bug or request a feature](https://github.com/ngvihoa/frondpdf/issues). For file-related issues, use a sample you can share publicly.

@@ -28,6 +28,6 @@ Wait for **Local draft saved** before reloading. Turning the setting off deletes
 
 Closing a tab usually discards its key, although browser session restoration can restore it. Closing cannot guarantee immediate deletion of the encrypted draft. Drafts expire 24 hours after the last successful save. On a later visit, FrondPDF removes expired drafts when the browser supports database enumeration and another live tab does not hold the draft lock. Browser storage controls can also remove the site's local data.
 
-## Ideas under consideration
+## Roadmap
 
-Page-to-image export, page numbering, watermarks, scan compression, and Vietnamese OCR are candidates for future versions. Permanent redaction, form filling, encrypted PDFs, and digital signatures require separate compatibility and integrity checks.
+See the [roadmap and feature tickets](roadmap.md) for the proposed implementation order and acceptance criteria.
