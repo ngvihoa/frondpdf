@@ -216,6 +216,10 @@ h1, h2, h3, p { margin: 0; }
 .image-settings-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .image-settings-row .field { grid-template-rows: auto 1fr; }
 .image-settings-hint { color: var(--muted); font-size: .75rem; line-height: 1.45; }
+.watermark-file, .image-export-settings input[type="range"] { width: 100%; min-width: 0; accent-color: var(--purple); }
+.watermark-image-name { display: flex; align-items: center; gap: 8px; font-size: .8rem; }
+.watermark-image-name span { min-width: 0; overflow-wrap: anywhere; }
+.watermark-image-name button { flex-shrink: 0; }
 .download-button { width: 100%; margin-top: 19px; }
 .export-privacy { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: .75rem; margin-top: 15px; }
 .export-notice, .export-progress { color: var(--muted); font-size: .8125rem; line-height: 1.5; margin-top: 12px; }

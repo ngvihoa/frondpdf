@@ -212,9 +212,14 @@ export class LocalDraft<T> {
       const done = completed(transaction);
       const fileStore = transaction.objectStore('files');
       for (const [id, file] of files) fileStore.put(file, [this.id, id]);
+      const currentFiles = new Set(sources.map(({ id }) => id));
+      for (const id of this.savedFiles) {
+        if (!currentFiles.has(id)) fileStore.delete([this.id, id]);
+      }
       transaction.objectStore('drafts').put({ ...state, id: this.id, expiresAt: Date.now() + retentionMs } satisfies DraftRecord);
       await done;
-      for (const id of files.keys()) this.savedFiles.add(id);
+      this.savedFiles.clear();
+      for (const id of currentFiles) this.savedFiles.add(id);
     });
     this.queue = write.catch(() => undefined);
     return write;

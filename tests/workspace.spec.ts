@@ -1,6 +1,6 @@
 import { expect, test, type Download } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { PDFDict, PDFDocument, PDFName, PDFRawStream, StandardFonts } from 'pdf-lib';
+import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, StandardFonts } from 'pdf-lib';
 
 async function pdfFixture() {
   const pdf = await PDFDocument.create();
@@ -122,6 +122,108 @@ test('previews and stamps selectable numbers in final order on portrait and rota
   } finally {
     await rendered.destroy();
   }
+});
+
+test('previews text and image watermarks and exports only the requested pages offline', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  await page.locator('input[type=file]').first().setInputFiles({
+    name: 'source.pdf', mimeType: 'application/pdf', buffer: await pdfFixture(),
+  });
+  await page.getByRole('button', { name: 'Rotate page 1' }).click();
+  await page.getByRole('checkbox', { name: 'Add watermark' }).check();
+  await page.getByRole('button', { name: 'Preview watermark' }).click();
+  await expect(page.getByRole('alert')).toContainText('Enter text for the watermark');
+  await page.getByRole('textbox', { name: 'Watermark text' }).fill('Bản nháp');
+  const pages = page.getByRole('textbox', { name: /^Output pages to watermark/ });
+  await pages.fill('2');
+
+  const dialog = page.getByRole('dialog');
+  const canvas = dialog.locator('canvas:visible');
+  const centerInk = () => canvas.evaluate((element: HTMLCanvasElement) => {
+    const ctx = element.getContext('2d')!;
+    const pixels = ctx.getImageData(element.width * .36, element.height * .42, element.width * .28, element.height * .16).data;
+    return pixels.some((value, index) => index % 4 === 0 && value < 240);
+  });
+  await page.getByRole('button', { name: 'Preview watermark' }).click();
+  await expect(canvas).toHaveCount(1);
+  expect(await centerInk()).toBeFalsy();
+  await dialog.getByRole('button', { name: 'Next page' }).click();
+  await expect(canvas).toHaveCount(1);
+  expect(await centerInk()).toBeTruthy();
+  await page.keyboard.press('Escape');
+
+  async function downloadPdf() {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download PDF' }).click();
+    return downloadedBytes(await pending);
+  }
+  const textExport = await PDFDocument.load(await downloadPdf());
+  const xObjects = (document: PDFDocument, index: number) =>
+    document.getPage(index).node.Resources()!.lookupMaybe(PDFName.of('XObject'), PDFDict);
+  expect(xObjects(textExport, 0)?.keys() ?? []).toHaveLength(0);
+  expect(xObjects(textExport, 1)?.keys()).toHaveLength(1);
+
+  const png = await page.evaluate(() => {
+    const image = document.createElement('canvas');
+    image.width = 32;
+    image.height = 24;
+    const drawing = image.getContext('2d')!;
+    drawing.fillStyle = '#e42632';
+    drawing.fillRect(0, 0, 16, 24);
+    return image.toDataURL().split(',')[1];
+  });
+  await page.getByLabel('Watermark type').selectOption('image');
+  await page.getByLabel(/^Watermark image/).setInputFiles({
+    name: 'stamp.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64'),
+  });
+  await expect(page.getByText('stamp.png')).toBeVisible();
+  await page.getByLabel('Watermark position').selectOption('top-right');
+  await page.getByRole('slider', { name: 'Watermark opacity' }).press('End');
+  await page.getByRole('slider', { name: 'Watermark opacity' }).press('ArrowLeft');
+  await expect(page.getByRole('slider', { name: 'Watermark opacity' })).toHaveAttribute('aria-valuetext', '99%');
+  await pages.fill('1');
+  const outputBytes = await downloadPdf();
+  const imageExport = await PDFDocument.load(outputBytes);
+  expect(imageExport.getPages().map((entry) => entry.getSize())).toEqual([{ width: 201, height: 320 }, { width: 202, height: 320 }]);
+  expect(imageExport.getPage(0).getRotation().angle).toBe(90);
+  expect(xObjects(imageExport, 1)?.keys() ?? []).toHaveLength(0);
+  const stamped = imageExport.getPage(0);
+  const images = xObjects(imageExport, 0)!;
+  const asset = images.lookup(images.keys()[0], PDFRawStream);
+  expect(asset.dict.has(PDFName.of('SMask'))).toBeTruthy();
+  const graphics = stamped.node.Resources()!.lookup(PDFName.of('ExtGState'), PDFDict);
+  expect(graphics.lookup(graphics.keys()[0], PDFDict).lookup(PDFName.of('ca'), PDFNumber).asNumber()).toBeCloseTo(.99);
+
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const readable = getDocument({ data: new Uint8Array(outputBytes), useSystemFonts: true });
+  try {
+    const pageOne = await (await readable.promise).getPage(1);
+    const text = (await pageOne.getTextContent()).items.flatMap((item) => 'str' in item ? [item.str] : []);
+    expect(text).toContain('Page one');
+  } finally {
+    await readable.destroy();
+  }
+  expect(requests).toEqual([]);
+
+  await context.setOffline(false);
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const settings = page.getByRole('dialog', { name: 'Settings' });
+  await settings.getByRole('checkbox', { name: 'Keep documents when reloading' }).click();
+  await expect(settings.getByRole('checkbox', { name: 'Keep documents when reloading' })).toBeChecked();
+  await settings.getByRole('button', { name: 'Close' }).click();
+  await expect(page.locator('.draft-status')).toHaveText('Local draft saved');
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByText('stamp.png')).toBeVisible();
+  await expect(page.getByLabel('Watermark position')).toHaveValue('top-right');
+  await page.getByRole('button', { name: 'Remove image' }).click();
+  await expect(page.locator('.draft-status')).toHaveText('Local draft saved');
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(page.getByText('stamp.png')).toHaveCount(0);
 });
 
 test('merges a PDF and an image offline and clears the session', async ({ context, page }) => {

@@ -16,6 +16,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 - **Make PDFs from images.** Set the paper size, orientation, margins, and placement. Choose full resolution or compress your image pages, then check the download size.
 - **Export pages as images.** Choose PNG or JPG and a resolution. Download one page as an image or multiple pages as a ZIP in workspace order.
 - **Number PDF pages.** Choose a position, starting number, and output page range. Preview the placement before downloading.
+- **Watermark PDF pages.** Preview a text or PNG/JPG watermark with your chosen placement, opacity, and output page range.
 
 ## How it works
 

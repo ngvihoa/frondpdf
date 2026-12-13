@@ -1,10 +1,12 @@
 import { zipSync } from 'fflate';
-import { degrees, PDFDocument, StandardFonts, type PDFFont, type PDFPage } from 'pdf-lib';
+import { degrees, PDFDocument, StandardFonts, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import type { PageRef, SourceFile } from './pages';
 import type { ErrorCode } from './locale';
 import { WorkspaceError } from './workspace-error';
 import { imagePresets, imageRasterSize, layoutImage, paintImage, type ImageLayoutOptions, type ImageQuality } from './image-layout';
 import { placePageNumber, type PageNumber } from './page-numbering';
+import { displayedPageSpace } from './pdf-page-space';
+import { placeWatermark, type WatermarkExport } from './watermark';
 
 export interface PdfExportRequest {
   groups: PageRef[][];
@@ -14,6 +16,7 @@ export interface PdfExportRequest {
   name: string;
   zip: boolean;
   pageNumbers?: (PageNumber | undefined)[];
+  watermark?: WatermarkExport;
 }
 
 export type ExportRequest = PdfExportRequest | { images: File[] };
@@ -66,25 +69,9 @@ async function addImage(output: PDFDocument, source: SourceFile, angle: number, 
 }
 
 function stampPageNumber(page: PDFPage, font: PDFFont, number: PageNumber) {
-  const media = page.getMediaBox();
-  const crop = page.getCropBox();
-  const left = Math.max(media.x, crop.x);
-  const bottom = Math.max(media.y, crop.y);
-  const width = Math.min(media.x + media.width, crop.x + crop.width) - left;
-  const height = Math.min(media.y + media.height, crop.y + crop.height) - bottom;
-  const bounds = width > 0 && height > 0 ? { x: left, y: bottom, width, height } : media;
-  const angle = ((page.getRotation().angle % 360) + 360) % 360;
-  const sideways = angle === 90 || angle === 270;
-  const placement = placePageNumber(number, sideways ? bounds.height : bounds.width, sideways ? bounds.width : bounds.height);
-  const { x, y, size } = placement;
-  let origin: [number, number];
-  switch (angle) {
-    case 90: origin = [bounds.width - y, x]; break;
-    case 180: origin = [bounds.width - x, bounds.height - y]; break;
-    case 270: origin = [y, bounds.height - x]; break;
-    default: origin = [x, y];
-  }
-  page.drawText(number.label, { font, size, x: bounds.x + origin[0], y: bounds.y + origin[1], rotate: degrees(angle) });
+  const space = displayedPageSpace(page);
+  const { x, y, size } = placePageNumber(number, space.width, space.height);
+  page.drawText(number.label, { font, size, ...space.toPage(x, y), rotate: degrees(space.angle) });
 }
 
 self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
@@ -97,7 +84,9 @@ self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
       send({ type: 'complete', blob: new Blob([new Uint8Array(zip)], { type: 'application/zip' }) });
       return;
     }
-    const { groups, sources, imageLayout, imageQuality, name, zip, pageNumbers } = data;
+    const { groups, sources, imageLayout, imageQuality, name, zip, pageNumbers, watermark } = data;
+    const watermarkBytes = await watermark?.image.arrayBuffer();
+    const markedPages = new Set(watermark?.pages);
     const sourceById = new Map(sources.map((source) => [source.id, source]));
     const pdfById = new Map<string, PDFDocument>();
     const total = groups.reduce((sum, group) => sum + group.length, 0);
@@ -108,6 +97,7 @@ self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
     for (const [groupIndex, group] of groups.entries()) {
       const output = await PDFDocument.create();
       let numberFont: PDFFont | undefined;
+      let watermarkImage: PDFImage | undefined;
       const copiedPages = new Map<string, PDFPage>();
       const referencesBySource = new Map<string, PageRef[]>();
       for (const page of group) {
@@ -135,6 +125,12 @@ self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
           page = output.addPage(copy);
         } else {
           page = await addImage(output, sourceById.get(reference.sourceId)!, reference.rotation, imageLayout, imageQuality);
+        }
+        if (watermark && watermarkBytes && markedPages.has(completed)) {
+          watermarkImage ??= await output.embedPng(watermarkBytes);
+          const space = displayedPageSpace(page);
+          const { x, y, width, height } = placeWatermark(watermark.position, space, watermarkImage);
+          page.drawImage(watermarkImage, { ...space.toPage(x, y), width, height, rotate: degrees(space.angle), opacity: watermark.opacity / 100 });
         }
         const number = pageNumbers?.[completed];
         if (number) {
