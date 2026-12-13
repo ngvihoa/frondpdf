@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import {
-  ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, CircleHelp,
+  ArrowDown, ArrowDownAZ, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, CircleHelp,
   Download, File, FileImage, FileText, GripVertical, Layers3, LockKeyhole,
   Plus, RotateCcw, RotateCw, Scissors, ShieldCheck, Trash2, Undo2, X,
 } from 'lucide-react';
@@ -87,7 +87,8 @@ export function App() {
   const { pages, past, future } = history;
   const selectedPages = pages.filter((page) => selected.has(page.id));
   const currentSources = new Set(pages.map((page) => page.sourceId));
-  const hasImages = pages.some((page) => sources.get(page.sourceId)?.kind !== 'pdf');
+  const imagePages = pages.filter((page) => sources.get(page.sourceId)?.kind !== 'pdf');
+  const hasImages = imagePages.length > 0;
   const hasInteractiveContent = [...currentSources].some((id) => sources.get(id)?.hasInteractiveContent);
   const previewPage = pages.find((page) => page.id === previewId);
   const previewIndex = previewPage ? pages.indexOf(previewPage) : -1;
@@ -252,6 +253,16 @@ export function App() {
 
   function rotate(ids: Set<string>) {
     updatePages(pages.map((page) => ids.has(page.id) ? { ...page, rotation: (page.rotation + 90) % 360 } : page));
+  }
+
+  function sortImagesByName() {
+    const byName = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+    const ordered = imagePages.toSorted((first, second) =>
+      byName.compare(sources.get(first.sourceId)!.file.name, sources.get(second.sourceId)!.file.name),
+    );
+    if (ordered.every((page, index) => page === imagePages[index])) return;
+    let nextImage = 0;
+    updatePages(pages.map((page) => sources.get(page.sourceId)?.kind === 'pdf' ? page : ordered[nextImage++]));
   }
 
   function remove(ids: Set<string>) {
@@ -482,6 +493,12 @@ export function App() {
                     {selectedPages.length ? text.selectedCount(selectedPages.length) : text.selectAll}
                   </label>
                   <div className="selection-actions">
+                    {imagePages.length > 1 && (
+                      <button type="button" className="text-button" disabled={Boolean(busy)} title={text.sortImagesLabel}
+                        aria-label={text.sortImagesLabel} onClick={sortImagesByName}>
+                        <ArrowDownAZ size={16} /> {text.sortImages}
+                      </button>
+                    )}
                     <button type="button" className="text-button" disabled={!selectedPages.length || Boolean(busy)} onClick={() => rotate(selected)}><RotateCw size={16} /> {text.rotate}</button>
                     <button type="button" className="text-button" disabled={!selectedPages.length || Boolean(busy)} onClick={() => remove(selected)}><Trash2 size={16} /> {text.remove}</button>
                   </div>

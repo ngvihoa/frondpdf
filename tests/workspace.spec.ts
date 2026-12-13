@@ -144,6 +144,44 @@ test('converts an image to A4 at mobile width', async ({ page }) => {
   expect(pdf.getPage(0).getHeight()).toBeCloseTo(841.89);
 });
 
+test('sorts images by numeric filename order before export while leaving PDF pages in place', async ({ context, page }) => {
+  await page.goto('/vi/', { waitUntil: 'networkidle' });
+  await context.setOffline(true);
+  const images = await page.evaluate(() => [80, 40, 24].map((width) => {
+    const canvas = document.createElement('canvas');
+    canvas.width = width;
+    canvas.height = 35;
+    const drawing = canvas.getContext('2d')!;
+    drawing.fillStyle = '#382355';
+    drawing.fillRect(0, 0, width, 35);
+    return canvas.toDataURL().split(',')[1];
+  }));
+  const imageFile = (name: string, index: number) => ({
+    name, mimeType: 'image/png', buffer: Buffer.from(images[index], 'base64'),
+  });
+  await page.locator('input[type=file]').setInputFiles([
+    imageFile('anh-10.png', 0),
+    { name: 'original.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() },
+    imageFile('anh-2.png', 1),
+    imageFile('anh-1.png', 2),
+  ]);
+  const captions = page.locator('.page-caption');
+  await expect(captions).toHaveText(['anh-10.png', 'original.pdf', 'original.pdf', 'anh-2.png', 'anh-1.png']);
+  await page.getByRole('checkbox', { name: 'Chọn trang 1', exact: true }).check();
+  const sort = page.getByRole('button', { name: 'Sắp xếp ảnh theo tên A–Z' });
+  await sort.click();
+  await expect(captions).toHaveText(['anh-1.png', 'original.pdf', 'original.pdf', 'anh-2.png', 'anh-10.png']);
+  await expect(page.getByRole('checkbox', { name: 'Chọn trang 5', exact: true })).toBeChecked();
+  await sort.click();
+  await page.getByRole('button', { name: 'Hoàn tác' }).click();
+  await expect(captions).toHaveText(['anh-10.png', 'original.pdf', 'original.pdf', 'anh-2.png', 'anh-1.png']);
+  await page.getByRole('button', { name: 'Làm lại' }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Tải PDF' }).click();
+  const pdf = await PDFDocument.load(await downloadedBytes(await pending));
+  expect(pdf.getPages().map((entry) => entry.getWidth())).toEqual([18, 201, 202, 30, 60]);
+});
+
 test('compresses image pages offline while preserving custom layout and source PDF pages', async ({ context, page }) => {
   await page.goto('/', { waitUntil: 'networkidle' });
   await context.setOffline(true);

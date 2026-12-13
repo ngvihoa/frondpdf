@@ -159,7 +159,7 @@ h1, h2, h3, p { margin: 0; }
 }
 
 .selection-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 5px; padding: 9px 17px; }
-.selection-actions { display: flex; gap: 1px; }
+.selection-actions { display: flex; flex-wrap: wrap; gap: 1px; }
 .check-label { display: flex; width: fit-content; align-items: center; gap: 7px; font-size: .875rem; color: var(--muted); cursor: pointer; }
 .check-label input { margin: 0; width: 15px; height: 15px; accent-color: var(--purple); }
 .page-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 13px; padding: 0 16px 17px; margin: 0; list-style: none; }
