@@ -51,7 +51,7 @@ export class PdfPreview {
       this.tasks.delete(id);
       void task.destroy().catch(() => undefined);
       if (error instanceof Error && error.name === 'PasswordException') {
-        throw new WorkspaceError('encrypted');
+        throw new WorkspaceError('passwordRequired');
       }
       throw error;
     }

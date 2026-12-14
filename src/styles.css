@@ -211,14 +211,14 @@ h1, h2, h3, p { margin: 0; }
 .export-panel fieldset { display: grid; min-width: 0; gap: 15px; margin: 0; padding: 0; border: 0; }
 .field { display: grid; gap: 7px; min-width: 0; font-weight: 650; font-size: .875rem; }
 .field small { font-size: .75rem; color: var(--muted); line-height: 1.4; font-weight: 400; }
-.filename-field, .select-field, .field textarea, .field input[type="number"] {
+.filename-field, .select-field, .field textarea, .field input[type="number"], .password-form input {
   display: flex; align-items: center; min-height: 41px; min-width: 0;
   border: 1px solid #ded9e9; border-radius: 8px; color: var(--ink); background: #fff; font-weight: 400;
 }
 .filename-field:focus-within, .select-field:focus-within { outline: 2px solid var(--purple); outline-offset: 1px; }
 .filename-field input, .select-field select { min-width: 0; width: 100%; border: 0; background: transparent; color: inherit; outline: none; }
 .filename-field input:focus-visible, .select-field select:focus-visible { outline: none; }
-.filename-field input, .select-field select, .field textarea, .field input[type="number"] { padding: 9px 10px; }
+.filename-field input, .select-field select, .field textarea, .field input[type="number"], .password-form input { padding: 9px 10px; }
 .filename-field span { padding-right: 10px; color: var(--muted); }
 .select-field { position: relative; }
 .select-field select { appearance: none; padding-right: 26px; cursor: pointer; min-height: 39px; }
@@ -251,6 +251,9 @@ dialog::backdrop { background: #201c366b; }
 .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
 .dialog-header h2 { font-size: 1.15rem; }
 .dialog-content p, .help-list { color: var(--muted); line-height: 1.6; margin: 0 0 12px; }
+.dialog-content .password-filename { color: var(--ink); font-weight: 650; overflow-wrap: anywhere; }
+.password-form .password-error { color: #922849; margin: 9px 0 0; }
+.password-form [role="status"] { margin-top: 9px; }
 .help-list { padding-left: 22px; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 .preview-navigation { justify-content: space-between; }

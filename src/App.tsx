@@ -29,7 +29,13 @@ import { cleanupExpiredDrafts, LocalDraft, type DraftSource } from './local-draf
 
 type Mode = 'workspace' | 'extract' | 'images';
 type ExportFormat = 'pdf' | 'zip' | ImageFormat;
-type Entry = DraftSource;
+type Entry = DraftSource & { sessionOnly?: true };
+type PasswordPrompt = {
+  id: string;
+  file: File;
+  error?: ErrorCode;
+  finish: (result?: File | WorkspaceError) => void;
+};
 type History = { pages: PageRef[]; past: PageRef[][]; future: PageRef[][] };
 type Message = (text: Copy) => string;
 type Feedback = { message: Message; error?: boolean };
@@ -58,6 +64,7 @@ type DraftWorkspace = {
 
 const EMPTY: History = { pages: [], past: [], future: [] };
 const FILE_LIMIT = 60 * 1024 * 1024;
+const PROTECTED_FILE_LIMIT = 30 * 1024 * 1024;
 const SESSION_LIMIT = 150 * 1024 * 1024;
 const IMAGE_DPI_OPTIONS = [72, 150, 300];
 const DEFAULT_IMAGE_DPI = 150;
@@ -89,6 +96,91 @@ function Dialog({ title, children, close, closeLabel }: { title: string; childre
   );
 }
 
+async function unlockPdf(file: File, password: string, signal: AbortSignal) {
+  const tools = await import('./pdf-password');
+  return tools.unlockPdf(file, password, signal);
+}
+
+function PdfPasswordDialog({ prompt, text }: { prompt: PasswordPrompt; text: Copy }) {
+  const input = useRef<HTMLInputElement>(null);
+  const activeAttempt = useRef<AbortController | null>(null);
+  const [checking, setChecking] = useState(false);
+  const [error, setError] = useState(prompt.error);
+
+  useEffect(() => () => activeAttempt.current?.abort(), []);
+  useEffect(() => { if (!checking) input.current?.focus(); }, [checking]);
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (activeAttempt.current || !input.current) return;
+    const field = input.current;
+    const password = field.value;
+    if (!password) {
+      setError('passwordRequired');
+      field.focus();
+      return;
+    }
+    field.value = '';
+    const attempt = new AbortController();
+    activeAttempt.current = attempt;
+    setChecking(true);
+    setError(undefined);
+    try {
+      const unlocked = await unlockPdf(prompt.file, password, attempt.signal);
+      if (!attempt.signal.aborted) prompt.finish(unlocked);
+    } catch (failure) {
+      if (attempt.signal.aborted) return;
+      const code = failure instanceof WorkspaceError ? failure.code : 'encrypted';
+      if (code === 'wrongPassword' || code === 'restrictedPdf') setError(code);
+      else prompt.finish(new WorkspaceError(code));
+    } finally {
+      if (!attempt.signal.aborted) {
+        activeAttempt.current = null;
+        setChecking(false);
+      }
+    }
+  }
+
+  function skip() {
+    activeAttempt.current?.abort();
+    prompt.finish();
+  }
+
+  return (
+    <Dialog closeLabel={text.close} title={text.passwordTitle} close={skip}>
+      <p className="password-filename" title={prompt.file.name}>{prompt.file.name}</p>
+      <p id="password-notice">{text.passwordNotice}</p>
+      <form className="password-form" onSubmit={submit} noValidate>
+        <label className="field">
+          {text.pdfPassword}
+          <input ref={input} type="password" autoComplete="off" required disabled={checking}
+            aria-invalid={Boolean(error)} aria-describedby={error ? 'password-notice password-error' : 'password-notice'} />
+        </label>
+        {error && <p id="password-error" className="password-error" role="alert">{text.errors[error]}</p>}
+        {checking && <p role="status">{text.unlockingPdf}</p>}
+        <div className="dialog-actions">
+          <button type="button" className="button secondary" onClick={skip}>{text.skipProtectedPdf}</button>
+          <button type="submit" className="button primary" disabled={checking}>{text.openProtectedPdf}</button>
+        </div>
+      </form>
+    </Dialog>
+  );
+}
+
+function draftHistory(history: History, sessionOnly: ReadonlySet<string>): History {
+  const visible = (pages: PageRef[]) => pages.filter((page) => !sessionOnly.has(page.sourceId));
+  const pages = visible(history.pages);
+  function timeline(snapshots: PageRef[][]) {
+    let previous = pages;
+    return snapshots.map(visible).filter((snapshot) => {
+      if (snapshot.length === previous.length && snapshot.every((page, index) => page === previous[index])) return false;
+      previous = snapshot;
+      return true;
+    });
+  }
+  return { pages, past: timeline(history.past.toReversed()).reverse(), future: timeline(history.future) };
+}
+
 export function App() {
   const [locale, setLocale] = useState(() => localeFromPath(window.location.pathname));
   const text = copy[locale];
@@ -109,6 +201,7 @@ export function App() {
   const [name, setName] = useState('frondpdf');
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState<{ message: Message }>();
+  const [passwordPrompt, setPasswordPrompt] = useState<PasswordPrompt>();
   const [fileHover, setFileHover] = useState(false);
   const [previewId, setPreviewId] = useState<string>();
   const [outputPreview, setOutputPreview] = useState<OutputPreview>();
@@ -136,6 +229,7 @@ export function App() {
   const imagePages = pages.filter((page) => sources.get(page.sourceId)?.kind !== 'pdf');
   const hasImages = imagePages.length > 0;
   const hasInteractiveContent = [...currentSources].some((id) => sources.get(id)?.hasInteractiveContent);
+  const hasUnlockedPdf = [...currentSources].some((id) => sources.get(id)?.sessionOnly);
   const previewPage = pages.find((page) => page.id === previewId);
   const previewIndex = previewPage ? pages.indexOf(previewPage) : -1;
   const canExport = !busy && pages.length > 0 && (scope !== 'selected' || selectedPages.length > 0);
@@ -157,6 +251,7 @@ export function App() {
     setPreviewId(undefined);
     setOutputPreview(undefined);
     setBusy(undefined);
+    setPasswordPrompt(undefined);
     setMode('workspace');
     setScope('all');
     setRanges('');
@@ -182,6 +277,7 @@ export function App() {
 
   useEffect(() => {
     void import('./pdf-toolkit').then(setToolkit, () => setToolkit('failed'));
+    void import('./pdf-password').catch(() => undefined);
     void cleanupExpiredDrafts().catch(() => undefined);
   }, []);
 
@@ -237,11 +333,19 @@ export function App() {
     setDraftStatus('saving');
     let active = true;
     const timer = window.setTimeout(() => {
+      const files: DraftSource[] = [];
+      const sessionOnly = new Set<string>();
+      for (const entry of sources.values()) {
+        if (entry.sessionOnly) sessionOnly.add(entry.id);
+        else files.push(entry);
+      }
+      const savedHistory = sessionOnly.size ? draftHistory(history, sessionOnly) : history;
+      const savedPageIds = new Set(savedHistory.pages.map((page) => page.id));
       const snapshot = {
-        history, mode, selected: [...selected], scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering,
+        history: savedHistory, mode, selected: [...selected].filter((id) => savedPageIds.has(id)),
+        scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering,
         watermark, watermarkImageId: watermarkImage?.id,
       };
-      const files = [...sources.values()];
       if (watermarkImage) files.push(watermarkImage);
       void draft.save(snapshot, files).then(
         () => { if (active) setDraftStatus('saved'); },
@@ -324,9 +428,28 @@ export function App() {
     setFeedback(undefined);
   }
 
+  function requestPdfPassword(id: string, file: File, signal: AbortSignal, error?: ErrorCode) {
+    return new Promise<File | undefined>((resolve, reject) => {
+      if (signal.aborted) {
+        resolve(undefined);
+        return;
+      }
+      function finish(result?: File | WorkspaceError) {
+        signal.removeEventListener('abort', abort);
+        if (!signal.aborted) setPasswordPrompt(undefined);
+        if (result instanceof WorkspaceError) reject(result);
+        else resolve(result);
+      }
+      function abort() { finish(); }
+      signal.addEventListener('abort', abort, { once: true });
+      setPasswordPrompt({ id, file, error, finish });
+    });
+  }
+
   async function importFiles(files: File[]) {
     if (!toolsReady || activeJob.current || !files.length) return;
-    const job: ActiveJob = { kind: 'import' };
+    const controller = new AbortController();
+    const job: ActiveJob = { kind: 'import', cancel: () => controller.abort() };
     activeJob.current = job;
     setBusy({ message: (labels) => labels.opening });
     setFeedback(undefined);
@@ -348,8 +471,33 @@ export function App() {
         const renderer = preview.current;
         let count = 1;
         let hasInteractiveContent = false;
+        let workingFile = file;
         if (kind === 'pdf') {
-          ({ count, hasInteractiveContent } = await renderer.open(id, file));
+          try {
+            ({ count, hasInteractiveContent } = await renderer.open(id, file));
+          } catch (error) {
+            if (!(error instanceof WorkspaceError) || (error.code !== 'passwordRequired' && error.code !== 'encrypted')) throw error;
+            if (controller.signal.aborted) return;
+            if (file.size > PROTECTED_FILE_LIMIT) throw new WorkspaceError('protectedFileLimit');
+            let unlocked: File | undefined;
+            if (error.code === 'encrypted') {
+              // A document may be encrypted with an empty open password.
+              try {
+                unlocked = await unlockPdf(file, '', controller.signal);
+              } catch (failure) {
+                if (!(failure instanceof WorkspaceError) || failure.code !== 'restrictedPdf') throw failure;
+                unlocked = await requestPdfPassword(id, file, controller.signal, failure.code);
+              }
+            } else {
+              unlocked = await requestPdfPassword(id, file, controller.signal);
+            }
+            if (activeJob.current !== job) return;
+            if (!unlocked) continue;
+            if (unlocked.size > FILE_LIMIT) throw new WorkspaceError('fileLimit');
+            if (usedBytes + unlocked.size > SESSION_LIMIT) throw new WorkspaceError('sessionLimit');
+            workingFile = unlocked;
+            ({ count, hasInteractiveContent } = await renderer.open(id, unlocked));
+          }
         } else {
           const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
           const pixels = bitmap.width * bitmap.height;
@@ -361,8 +509,8 @@ export function App() {
           await renderer.remove(id).catch(() => undefined);
           throw new WorkspaceError('pageLimit');
         }
-        usedBytes += file.size;
-        entries.set(id, { id, file, kind, hasInteractiveContent });
+        usedBytes += workingFile.size;
+        entries.set(id, { id, file: workingFile, kind, hasInteractiveContent, sessionOnly: workingFile !== file ? true : undefined });
         for (let index = 0; index < count; index++) {
           newPages.push({ id: `${id}:${index}`, sourceId: id, index, rotation: 0 });
         }
@@ -828,6 +976,7 @@ export function App() {
               </>}
             </fieldset>
             {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
+            {hasUnlockedPdf && <p className="export-notice">{text.unlockedExportNotice}</p>}
             <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {imageFormat ? text.downloadImages : format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
             {busy && activeJob.current?.kind !== 'compress' && <p className="export-progress" role="status">{busy.message(text)}</p>}
             {busy && activeJob.current?.kind === 'export' && (
@@ -842,6 +991,8 @@ export function App() {
       </main>
 
       <footer className="site-footer"><span>FrondPDF</span><button type="button" className="text-button" onClick={() => setShowHelp(true)}>{text.howTo}</button></footer>
+
+      {passwordPrompt && <PdfPasswordDialog key={passwordPrompt.id} prompt={passwordPrompt} text={text} />}
 
       {showSettings && <Dialog closeLabel={text.close} title={text.settings} close={() => { setDraftError(undefined); setShowSettings(false); }}>
         <label className="check-label draft-toggle">

@@ -1,4 +1,5 @@
 import { expect, test, type Download } from '@playwright/test';
+import { encrypt, run as runQpdf } from '@arshad-shah/qpdf-wasm';
 import { unzipSync } from 'fflate';
 import { decodePDFRawStream, degrees, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, rgb, StandardFonts } from 'pdf-lib';
 
@@ -16,6 +17,116 @@ async function downloadedBytes(download: Download) {
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   return Buffer.concat(chunks);
 }
+
+test('opens a protected PDF offline after a password retry and omits it from local drafts', async ({ context, page }) => {
+  const fixture = await pdfFixture();
+  const password = 'Mật khẩu thử 42!';
+  const protectedPdf = await encrypt(fixture, { userPassword: password, ownerPassword: 'fixture-owner' });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await page.getByRole('button', { name: 'Settings' }).click();
+  const keepDraft = page.getByRole('checkbox', { name: 'Keep documents when reloading' });
+  await keepDraft.click();
+  await expect(keepDraft).toBeChecked();
+  await page.getByRole('dialog').getByRole('button', { name: 'Close' }).click();
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'locked.pdf', mimeType: 'application/pdf', buffer: Buffer.from(protectedPdf.bytes) },
+    { name: 'ordinary.pdf', mimeType: 'application/pdf', buffer: fixture },
+    { name: 'skip.pdf', mimeType: 'application/pdf', buffer: Buffer.from(protectedPdf.bytes) },
+  ]);
+  const dialog = page.getByRole('dialog', { name: 'Open protected PDF' });
+  const passwordInput = dialog.getByLabel('PDF password');
+  await expect(dialog).toContainText('locked.pdf');
+  await expect(passwordInput).toBeFocused();
+  await dialog.getByRole('button', { name: 'Open PDF' }).click();
+  await expect(dialog.getByRole('alert')).toHaveText('Enter the current PDF password.');
+  await passwordInput.fill('wrong-fixture-password');
+  await passwordInput.press('Enter');
+  await expect(dialog.getByRole('alert')).toHaveText('Incorrect password. Try again.');
+  await expect(passwordInput).toHaveValue('');
+  await passwordInput.fill(password);
+  await passwordInput.press('Enter');
+  await expect(dialog).toContainText('skip.pdf');
+  await dialog.getByRole('button', { name: 'Skip file' }).click();
+
+  const captions = page.locator('.page-grid .page-caption');
+  await expect(captions).toHaveText(['locked.pdf', 'locked.pdf', 'ordinary.pdf', 'ordinary.pdf']);
+  await expect(page.locator('.page-card canvas:visible')).toHaveCount(4);
+  await expect(page.getByText('PDFs exported from unlocked sources are saved without password protection.')).toBeVisible();
+  await page.getByRole('button', { name: 'Rotate page 1', exact: true }).click();
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  const outputBytes = await downloadedBytes(await pending);
+  const output = await PDFDocument.load(outputBytes);
+  expect(output.getPages().map((entry) => entry.getWidth())).toEqual([201, 202, 201, 202]);
+  expect(output.getPage(0).getRotation().angle).toBe(90);
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const loading = getDocument({ data: new Uint8Array(outputBytes), useSystemFonts: true });
+  try {
+    const reader = await loading.promise;
+    const contents = await (await reader.getPage(1)).getTextContent();
+    expect(contents.items).toEqual(expect.arrayContaining([expect.objectContaining({ str: 'Page one' })]));
+  } finally {
+    await loading.destroy();
+  }
+  expect(requests).toEqual([]);
+
+  await expect(page.getByText('Local draft saved', { exact: true })).toBeVisible();
+  const storage = await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('frondpdf-drafts');
+      request.onsuccess = () => resolve(request.result);
+      request.onerror = () => reject(request.error);
+    });
+    try {
+      const fileCount = await new Promise<number>((resolve, reject) => {
+        const request = db.transaction('files').objectStore('files').count();
+        request.onsuccess = () => resolve(request.result);
+        request.onerror = () => reject(request.error);
+      });
+      return { fileCount, session: JSON.stringify(sessionStorage), local: JSON.stringify(localStorage) };
+    } finally {
+      db.close();
+    }
+  });
+  expect(storage.fileCount).toBe(1);
+  expect(storage.session).not.toContain(password);
+  expect(storage.local).not.toContain(password);
+  await context.setOffline(false);
+  await page.reload({ waitUntil: 'networkidle' });
+  await expect(captions).toHaveText(['ordinary.pdf', 'ordinary.pdf']);
+});
+
+test('honors PDF edit permissions and handles AES-128 and legacy RC4 passwords', async ({ page }) => {
+  const fixture = await pdfFixture();
+  const aes = await runQpdf(['--encrypt', 'reader', 'owner', '128', '--use-aes=y', '--modify=none', '--extract=n', '--',
+    'source.pdf', 'protected.pdf'], { 'source.pdf': fixture });
+  const rc4 = await runQpdf(['--allow-weak-crypto', '--encrypt', '', 'owner', '128', '--use-aes=n', '--',
+    'source.pdf', 'protected.pdf'], { 'source.pdf': fixture });
+  expect(aes.exitCode).toBe(0);
+  expect(rc4.exitCode).toBe(0);
+  await page.goto('/vi/', { waitUntil: 'networkidle' });
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'restricted.pdf', mimeType: 'application/pdf', buffer: Buffer.from(aes.files['protected.pdf']) },
+    { name: 'empty-open-password.pdf', mimeType: 'application/pdf', buffer: Buffer.from(rc4.files['protected.pdf']) },
+  ]);
+  const dialog = page.getByRole('dialog', { name: 'Mở PDF có mật khẩu' });
+  const input = dialog.getByLabel('Mật khẩu PDF');
+  await input.fill('reader');
+  await input.press('Enter');
+  await expect(dialog.getByRole('alert')).toContainText('mật khẩu chủ sở hữu');
+  await expect(page.locator('.page-card')).toHaveCount(0);
+  await input.fill('owner');
+  await input.press('Enter');
+  await expect(page.locator('.page-grid .page-caption')).toHaveText([
+    'restricted.pdf', 'restricted.pdf', 'empty-open-password.pdf', 'empty-open-password.pdf',
+  ]);
+  await expect(dialog).toHaveCount(0);
+});
 
 test('exports a selected page as PNG and a page range as a JPG ZIP while offline', async ({ context, page }) => {
   await page.goto('/', { waitUntil: 'networkidle' });
