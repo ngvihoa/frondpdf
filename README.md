@@ -17,6 +17,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 - **Export pages as images.** Choose PNG or JPG and a resolution. Download one page as an image or multiple pages as a ZIP in workspace order.
 - **Number PDF pages.** Choose a position, starting number, and output page range. Preview the placement before downloading.
 - **Watermark PDF pages.** Preview a text or PNG/JPG watermark with your chosen placement, opacity, and output page range.
+- **Compress an existing scan.** Choose a preset for supported embedded images and compare the actual file sizes. Page size, text, and vector content are retained.
 
 ## How it works
 

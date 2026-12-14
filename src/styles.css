@@ -222,6 +222,11 @@ h1, h2, h3, p { margin: 0; }
 .watermark-image-name button { flex-shrink: 0; }
 .download-button { width: 100%; margin-top: 19px; }
 .export-privacy { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: .75rem; margin-top: 15px; }
+.compression-panel { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--border); }
+.compression-panel summary { cursor: pointer; font-size: .875rem; font-weight: 700; }
+.compression-panel[open] summary { margin-bottom: 12px; }
+.compression-result { margin-top: 12px; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
+.compression-result p + p { margin-top: 3px; }
 .export-notice, .export-progress { color: var(--muted); font-size: .8125rem; line-height: 1.5; margin-top: 12px; }
 .export-notice { padding: 8px; background: #fff5e5; border-radius: 7px; color: #75541f; }
 .cancel-export { display: flex; margin: 4px auto 0; }

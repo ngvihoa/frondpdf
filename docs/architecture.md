@@ -12,6 +12,12 @@ Image previews and export share the same [layout calculation](../src/image-layou
 
 The full-resolution preset retains available source pixels within the chosen crop. The 200 and 150 DPI presets cap the raster resolution at the actual placed size for fixed paper. When matching the image size, they cap the long edge to the equivalent A4 long edge at the chosen DPI. The worker never enlarges the source raster. JPEGs are re-encoded, and opaque PNGs can become JPEGs in compressed presets. PNGs with visible transparency stay PNG. Download feedback reflects measured output bytes, and actual savings depend on the source and settings.
 
+## Compressing source PDFs
+
+Compression runs in the export worker on the selected original PDF. The three presets cap the long edge of an eligible image at 2,800, 2,000, or 1,400 pixels and progressively lower JPEG quality. The worker replaces smaller embedded images at their existing object references, preserving page boxes, rotation, and page content streams, including selectable text and vector drawing commands.
+
+The first version handles opaque 8-bit RGB and grayscale image streams encoded as JPEG or plain Flate, up to 16 million pixels and 8,192 pixels on either axis. It leaves inline images, images with masks, and unsupported encodings unchanged. PDFs with signature fields are ineligible. Downloads are available only when the resulting PDF is smaller than the original.
+
 ## Session data
 
 The app reads only files the user chooses and holds them in tab or worker memory for preview and export. By default, it does not write documents or workspace data to browser storage. It uses no telemetry, upload API, or third-party CDN for document processing. The production [Content Security Policy](../vercel.json) includes `connect-src 'none'`.

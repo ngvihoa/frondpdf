@@ -7,6 +7,8 @@ import { imagePresets, imageRasterSize, layoutImage, paintImage, type ImageLayou
 import { placePageNumber, type PageNumber } from './page-numbering';
 import { displayedPageSpace } from './pdf-page-space';
 import { placeWatermark, type WatermarkExport } from './watermark';
+import { compressPdf } from './pdf-compression';
+import type { CompressionPreset, CompressionResult } from './compression-options';
 
 export interface PdfExportRequest {
   groups: PageRef[][];
@@ -19,11 +21,11 @@ export interface PdfExportRequest {
   watermark?: WatermarkExport;
 }
 
-export type ExportRequest = PdfExportRequest | { images: File[] };
+export type ExportRequest = PdfExportRequest | { images: File[] } | { compress: File; preset: CompressionPreset };
 
 export type ExportResponse =
   | { type: 'progress'; completed: number; total: number }
-  | { type: 'complete'; blob: Blob }
+  | { type: 'complete'; blob: Blob; compression?: CompressionResult }
   | { type: 'error'; code: ErrorCode };
 
 const IMAGE_PIXEL_LIMIT = 32_000_000;
@@ -77,6 +79,11 @@ function stampPageNumber(page: PDFPage, font: PDFFont, number: PageNumber) {
 self.onmessage = async ({ data }: MessageEvent<ExportRequest>) => {
   const send = (response: ExportResponse) => self.postMessage(response);
   try {
+    if ('compress' in data) {
+      const result = await compressPdf(data.compress, data.preset, (completed, total) => send({ type: 'progress', completed, total }));
+      send({ type: 'complete', ...result });
+      return;
+    }
     if ('images' in data) {
       const entries: [string, Uint8Array][] = [];
       for (const file of data.images) entries.push([file.name, new Uint8Array(await file.arrayBuffer())]);

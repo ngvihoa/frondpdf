@@ -11,7 +11,7 @@ export function runExportWorker(
   worker: Worker, request: ExportRequest, signal: AbortSignal,
   progress: (completed: number, total: number) => void,
 ) {
-  return new Promise<Blob>((resolve, reject) => {
+  return new Promise<Extract<ExportResponse, { type: 'complete' }>>((resolve, reject) => {
     function cleanup() {
       signal.removeEventListener('abort', abort);
       worker.terminate();
@@ -31,7 +31,7 @@ export function runExportWorker(
         return;
       }
       cleanup();
-      if (data.type === 'complete') resolve(data.blob);
+      if (data.type === 'complete') resolve(data);
       else reject(new WorkspaceError(data.code));
     };
     worker.onerror = () => {
