@@ -34,6 +34,8 @@ export default defineConfig({
         'pako/LICENSE',
         'tslib/LICENSE.txt',
         'fflate/LICENSE',
+        '@arshad-shah/qpdf-wasm/LICENSE',
+        '@arshad-shah/qpdf-wasm/THIRD_PARTY_LICENSES',
       ];
       const source = paths.map((path) =>
         `${path}\n\n${readFileSync(new URL(`./node_modules/${path}`, import.meta.url), 'utf8')}`,

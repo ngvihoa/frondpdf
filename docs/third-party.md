@@ -8,6 +8,7 @@
 | [pdf-lib](https://github.com/Hopding/pdf-lib) | PDF page copying, image embedding, and export | MIT |
 | [fflate](https://github.com/101arrowz/fflate) | ZIP export | MIT |
 | [dnd kit](https://github.com/clauderic/dnd-kit) | Animated page reordering with pointer and keyboard controls | MIT |
+| [qpdf](https://github.com/qpdf/qpdf) via [qpdf-wasm](https://github.com/arshad-shah/qpdf-wasm) | Opening PDFs with a known password in a browser worker | Apache-2.0, MIT for the wrapper |
 | [React and React DOM](https://github.com/react/react) | User interface | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) | Interface icons | ISC, with MIT for icons derived from [Feather](https://github.com/feathericons/feather) by Cole Bemis and contributors |
 
@@ -22,4 +23,4 @@
 
 ## Distributed notices
 
-The production build publishes [application bundle notices](https://frondpdf.vercel.app/third-party-licenses.md) and [PDF asset and export worker notices](https://frondpdf.vercel.app/pdf-asset-licenses.txt). The latter includes the upstream CMap, font, and decoder notices from `pdfjs-dist`, plus the notices for pdf-lib, fflate, and their bundled worker dependencies.
+The production build publishes [application bundle notices](https://frondpdf.vercel.app/third-party-licenses.md) and [PDF asset and worker notices](https://frondpdf.vercel.app/pdf-asset-licenses.txt). The latter includes the upstream CMap, font, and decoder notices from `pdfjs-dist`, plus notices for pdf-lib, fflate, qpdf-wasm, and their bundled worker dependencies.

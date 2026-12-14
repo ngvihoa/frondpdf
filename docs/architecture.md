@@ -24,7 +24,13 @@ The app reads only files the user chooses and holds them in tab or worker memory
 
 Reloading or closing the tab discards the in-memory workspace by default. A download creates a copy on the device. Browser extensions and syncing of the user's download directory are governed by the user's device and browser settings.
 
-The workspace accepts unencrypted PDFs and JPG/PNG images. It limits source files to 60 MB per file and 150 MB per session, caps the page list at 600, and accepts images of up to 32 megapixels. ZIP range exports accept up to 50 groups and 600 output pages across those groups, including repeated pages. These limits help manage browser memory.
+The workspace accepts PDFs and JPG/PNG images. It limits source files to 60 MB per file and 150 MB per session, caps the page list at 600, and accepts images of up to 32 megapixels. ZIP range exports accept up to 50 groups and 600 output pages across those groups, including repeated pages. These limits help manage browser memory.
+
+## Opening encrypted PDFs
+
+FrondPDF accepts known passwords for standard PDF encryption (RC4, AES-128, and AES-256). QPDF runs in a dedicated browser worker with bundled WebAssembly. The app limits encrypted inputs to 30 MB to keep worker memory manageable. It terminates the worker after each password attempt. Certificate-based encryption is unsupported.
+
+The worker inspects PDF permissions before creating a decrypted working copy. If the document restricts editing, extraction, accessibility, or printing, FrondPDF requires the owner password because its workspace supports those operations. Other encrypted PDFs accept the open password. The decrypted working copy and its page history are excluded from local drafts. Downloads from unlocked sources are saved without password protection.
 
 ## Optional local draft
 

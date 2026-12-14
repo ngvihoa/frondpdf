@@ -11,6 +11,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 ## What you can do
 
 - **Combine documents and images.** Drop in multiple PDFs, JPGs, or PNGs and assemble them in any order.
+- **Open password-protected PDFs.** Enter a known password in your browser. Unlocked working copies stay in the tab, and PDF downloads are saved without password protection.
 - **Organize pages.** Preview, reorder, rotate, and remove pages. Sort images by filename with numbers in order, or undo and redo changes before export.
 - **Split or extract pages.** Export every page, a selection, or a range such as `1–3, 7`. Download one PDF or a ZIP containing separate PDFs.
 - **Make PDFs from images.** Set the paper size, orientation, margins, and placement. Choose full resolution or compress your image pages, then check the download size.
@@ -25,7 +26,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 2. **Arrange your pages** and preview the result.
 3. **Download** your PDF or ZIP.
 
-FrondPDF opens in English. Switch to [Tiếng Việt](https://frondpdf.vercel.app/vi/) in the header without losing your work. The app supports unencrypted PDFs, with limits of 60 MB per source file, 150 MB of source files per session, 600 pages in the workspace, and 32 megapixels per image. Exporting can affect bookmarks, interactive forms, and digital signatures.
+FrondPDF opens in English. Switch to [Tiếng Việt](https://frondpdf.vercel.app/vi/) in the header without losing your work. The app supports up to 60 MB per source file, 30 MB per password-protected PDF, 150 MB per session, 600 pages in the workspace, and 32 megapixels per image. Exporting can affect bookmarks, interactive forms, and digital signatures.
 
 ## Your files stay in the tab
 
