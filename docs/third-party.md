@@ -7,6 +7,7 @@
 | [Mozilla PDF.js](https://github.com/mozilla/pdf.js) | PDF parsing and preview rendering | Apache-2.0 |
 | [pdf-lib](https://github.com/Hopding/pdf-lib) | PDF page copying, image embedding, and export | MIT |
 | [fflate](https://github.com/101arrowz/fflate) | ZIP export | MIT |
+| [dnd kit](https://github.com/clauderic/dnd-kit) | Animated page reordering with pointer and keyboard controls | MIT |
 | [React and React DOM](https://github.com/react/react) | User interface | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) | Interface icons | ISC, with MIT for icons derived from [Feather](https://github.com/feathericons/feather) by Cole Bemis and contributors |
 
