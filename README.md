@@ -12,6 +12,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 
 - **Combine documents and images.** Drop in multiple PDFs, JPGs, or PNGs and assemble them in any order.
 - **Open password-protected PDFs.** Enter a known password in your browser. Unlocked working copies stay in the tab, and PDF downloads are saved without password protection.
+- **Digitally sign a PDF.** Sign a source PDF with your own RSA certificate and private key in a `.p12` or `.pfx` file, then verify the downloaded signature in a PDF reader.
 - **Organize pages.** Preview, reorder, rotate, and remove pages. Sort images by filename with numbers in order, or undo and redo changes before export.
 - **Split or extract pages.** Export every page, a selection, or a range such as `1–3, 7`. Download one PDF or a ZIP containing separate PDFs.
 - **Make PDFs from images.** Set the paper size, orientation, margins, and placement. Choose full resolution or compress your image pages, then check the download size.

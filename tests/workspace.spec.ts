@@ -1,7 +1,10 @@
 import { expect, test, type Download } from '@playwright/test';
+import { createHash, verify } from 'node:crypto';
+import { writeFile } from 'node:fs/promises';
+import forge from 'node-forge';
 import { encrypt, run as runQpdf } from '@arshad-shah/qpdf-wasm';
 import { unzipSync } from 'fflate';
-import { decodePDFRawStream, degrees, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, rgb, StandardFonts } from 'pdf-lib';
+import { decodePDFRawStream, degrees, PDFArray, PDFDict, PDFDocument, PDFHexString, PDFName, PDFNumber, PDFRawStream, rgb, StandardFonts } from 'pdf-lib';
 
 async function pdfFixture() {
   const pdf = await PDFDocument.create();
@@ -17,6 +20,104 @@ async function downloadedBytes(download: Download) {
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   return Buffer.concat(chunks);
 }
+
+test('signs a source PDF offline and detects a change to its signed bytes', async ({ page, context }, testInfo) => {
+  const keys = forge.pki.rsa.generateKeyPair({ bits: 2048 });
+  const cert = forge.pki.createCertificate();
+  cert.publicKey = keys.publicKey;
+  cert.serialNumber = '01';
+  cert.validity.notBefore = new Date(Date.now() - 3600000);
+  cert.validity.notAfter = new Date(Date.now() + 86400000);
+  cert.setSubject([{ name: 'commonName', value: 'FrondPDF test signer' }]);
+  cert.setIssuer(cert.subject.attributes);
+  cert.setExtensions([{ name: 'keyUsage', digitalSignature: true }]);
+  cert.sign(keys.privateKey, forge.md.sha256.create());
+  const password = 'fixture-certificate-key';
+  const keystore = Buffer.from(forge.asn1.toDer(forge.pkcs12.toPkcs12Asn1(keys.privateKey, [cert], password, {
+    algorithm: '3des',
+  })).getBytes(), 'binary');
+  const certificate = { name: 'signer.pfx', mimeType: 'application/x-pkcs12', buffer: keystore };
+  const fixture = await PDFDocument.load(await pdfFixture());
+  fixture.setTitle('Invoice amount 1000');
+  const form = fixture.getForm();
+  const field = form.createTextField('Customer');
+  field.setText('Example Co.');
+  field.addToPage(fixture.getPage(0), { x: 25, y: 40, width: 130, height: 18 });
+  const fieldsName = PDFName.of('Fields');
+  form.acroForm.dict.set(fieldsName, fixture.context.register(form.acroForm.dict.lookup(fieldsName, PDFArray)));
+  const source = Buffer.from(await fixture.save());
+
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  const fileInput = page.locator('input[type=file][multiple]');
+  await fileInput.setInputFiles({ name: 'invoice.pdf', mimeType: 'application/pdf', buffer: source });
+  const panel = page.locator('.sign-panel');
+  await panel.getByText('Digitally sign a source PDF', { exact: true }).click();
+  await panel.getByLabel('RSA certificate and private key').setInputFiles(certificate);
+  const passwordInput = panel.getByLabel('Certificate password');
+  await passwordInput.fill('wrong');
+  await panel.getByRole('button', { name: 'Sign and download' }).click();
+  await expect(panel.getByRole('alert')).toContainText('Check the password');
+  await expect(passwordInput).toHaveValue('');
+  await passwordInput.fill(password);
+
+  const pending = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Sign and download' }).click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('invoice-signed.pdf');
+  const signed = await downloadedBytes(download);
+  await expect(panel.getByRole('status')).toContainText('Signed PDF downloaded');
+  await expect(passwordInput).toHaveValue('');
+  const output = await PDFDocument.load(signed);
+  expect(output.getPageCount()).toBe(2);
+  expect(output.getForm().getTextField('Customer').getText()).toBe('Example Co.');
+  expect(output.getForm().getSignature('Signature1')).toBeTruthy();
+
+  const range = /\/ByteRange\s*\[0 (\d+) (\d+) (\d+)\]/.exec(signed.toString('latin1'))!;
+  const [start, end, tail] = range.slice(1).map(Number);
+  expect(end + tail).toBe(signed.length);
+  expect(signed[start]).toBe(0x3c);
+  expect(signed[end - 1]).toBe(0x3e);
+  const cms = forge.asn1.fromDer(Buffer.from(signed.toString('ascii', start + 1, end - 1), 'hex').toString('binary'), {
+    parseAllBytes: false,
+  });
+  const children = (node: forge.asn1.Asn1) => node.value as forge.asn1.Asn1[];
+  const signedData = children(children(cms)[1])[0];
+  const signer = children(children(children(signedData).at(-1)!)[0]);
+  const attributes = children(signer[3]);
+  const digestAttribute = attributes.find((attribute) =>
+    forge.asn1.derToOid(children(attribute)[0].value as string) === forge.pki.oids.messageDigest)!;
+  const digest = (data: Buffer) => createHash('sha256').update(data.subarray(0, start)).update(data.subarray(end)).digest('hex');
+  const expectedDigest = Buffer.from(children(children(digestAttribute)[1])[0].value as string, 'binary').toString('hex');
+  expect(digest(signed)).toBe(expectedDigest);
+  const attributesDer = forge.asn1.toDer(forge.asn1.create(forge.asn1.Class.UNIVERSAL, forge.asn1.Type.SET, true, attributes));
+  const publicCertificate = forge.pki.certificateToPem(cert);
+  expect(verify('sha256', Buffer.from(attributesDer.getBytes(), 'binary'), publicCertificate,
+    Buffer.from(signer[5].value as string, 'binary'))).toBe(true);
+
+  const tampered = Buffer.from(signed);
+  const originalTitle = PDFHexString.fromText('Invoice amount 1000').toString();
+  const replacementTitle = PDFHexString.fromText('Invoice amount 9000').toString();
+  const titleOffset = tampered.indexOf(originalTitle);
+  expect(titleOffset).toBeGreaterThanOrEqual(0);
+  tampered.write(replacementTitle, titleOffset, 'ascii');
+  expect(digest(tampered)).not.toBe(expectedDigest);
+  await writeFile(testInfo.outputPath('signed.pdf'), signed);
+  await writeFile(testInfo.outputPath('tampered.pdf'), tampered);
+  await writeFile(testInfo.outputPath('certificate.pem'), publicCertificate);
+  expect(requests).toEqual([]);
+
+  await fileInput.setInputFiles({ name: 'signed.pdf', mimeType: 'application/pdf', buffer: signed });
+  await page.getByRole('link', { name: 'Tiếng Việt' }).click();
+  await panel.getByLabel('PDF cần ký').selectOption({ label: 'signed.pdf' });
+  await panel.getByLabel('Chứng thư và khóa riêng RSA').setInputFiles(certificate);
+  await panel.getByRole('button', { name: 'Ký và tải xuống' }).click();
+  await expect(panel.getByRole('alert')).toContainText('có chữ ký');
+});
 
 test('opens a protected PDF offline after a password retry and omits it from local drafts', async ({ context, page }) => {
   const fixture = await pdfFixture();

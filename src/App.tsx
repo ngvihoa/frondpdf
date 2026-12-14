@@ -20,6 +20,8 @@ import { defaultImageLayout, imageLayoutError, type ImageLayoutOptions, type Ima
 import { ImageExportSettings } from './ImageExportSettings';
 import type { ExportRequest } from './export-worker';
 import { CompressionPanel } from './CompressionPanel';
+import { SignPanel } from './SignPanel';
+import type { SignRequest } from './pdf-sign-worker';
 import type { CompressionPreset } from './compression-options';
 import { exportPageImages, runExportWorker, type ImageFormat } from './image-export';
 import { copy, localeFromPath, localePaths, type Copy, type ErrorCode, type Locale } from './locale';
@@ -39,7 +41,7 @@ type PasswordPrompt = {
 type History = { pages: PageRef[]; past: PageRef[][]; future: PageRef[][] };
 type Message = (text: Copy) => string;
 type Feedback = { message: Message; error?: boolean };
-type ActiveJob = { kind: 'import' | 'export' | 'preview' | 'compress'; cancel?: () => void };
+type ActiveJob = { kind: 'import' | 'export' | 'preview' | 'compress' | 'sign'; cancel?: () => void };
 type OutputPreview = {
   pages: PageRef[];
   numbers?: (PageNumber | undefined)[];
@@ -278,6 +280,7 @@ export function App() {
   useEffect(() => {
     void import('./pdf-toolkit').then(setToolkit, () => setToolkit('failed'));
     void import('./pdf-password').catch(() => undefined);
+    void import('./pdf-sign').catch(() => undefined);
     void cleanupExpiredDrafts().catch(() => undefined);
   }, []);
 
@@ -595,10 +598,35 @@ export function App() {
   }
 
   function cancelExport() {
+    const signing = activeJob.current?.kind === 'sign';
     activeJob.current?.cancel?.();
     activeJob.current = null;
     setBusy(undefined);
-    setFeedback({ message: (labels) => labels.exportCanceled });
+    setFeedback({ message: (labels) => signing ? labels.signCanceled : labels.exportCanceled });
+  }
+
+  async function signSource(request: SignRequest): Promise<'signed' | ErrorCode | undefined> {
+    if (!toolsReady || activeJob.current) return;
+    const controller = new AbortController();
+    const job: ActiveJob = { kind: 'sign', cancel: () => controller.abort() };
+    activeJob.current = job;
+    setFeedback(undefined);
+    setBusy({ message: (labels) => labels.signWorking });
+    try {
+      const { signPdf } = await import('./pdf-sign');
+      const result = await signPdf(request, controller.signal);
+      if (activeJob.current !== job) return;
+      finishDownload(result, `${filenameStem(request.pdf.name)}-signed.pdf`);
+      return 'signed';
+    } catch (error) {
+      if (activeJob.current !== job) return;
+      return error instanceof WorkspaceError ? error.code : 'signFailed';
+    } finally {
+      if (activeJob.current === job) {
+        activeJob.current = null;
+        setBusy(undefined);
+      }
+    }
   }
 
   async function compressSource(file: File, preset: CompressionPreset) {
@@ -978,7 +1006,7 @@ export function App() {
             {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
             {hasUnlockedPdf && <p className="export-notice">{text.unlockedExportNotice}</p>}
             <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {imageFormat ? text.downloadImages : format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
-            {busy && activeJob.current?.kind !== 'compress' && <p className="export-progress" role="status">{busy.message(text)}</p>}
+            {busy && activeJob.current?.kind !== 'compress' && activeJob.current?.kind !== 'sign' && <p className="export-progress" role="status">{busy.message(text)}</p>}
             {busy && activeJob.current?.kind === 'export' && (
               <button className="text-button cancel-export" type="button" onClick={cancelExport}>{text.cancelExport}</button>
             )}
@@ -987,6 +1015,8 @@ export function App() {
           {pdfSources.length > 0 && <CompressionPanel text={text} sources={pdfSources} disabled={!toolsReady || Boolean(busy)}
             progress={activeJob.current?.kind === 'compress' ? busy?.message(text) : undefined}
             onCompress={compressSource} onCancel={cancelExport} />}
+          {pdfSources.length > 0 && <SignPanel text={text} sources={pdfSources} disabled={!toolsReady || Boolean(busy)}
+            signing={activeJob.current?.kind === 'sign'} onSign={signSource} onCancel={cancelExport} />}
         </aside>
       </main>
 
