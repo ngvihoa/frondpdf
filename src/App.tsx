@@ -1,10 +1,11 @@
 import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import {
-  ArrowDown, ArrowDownAZ, ArrowLeft, ArrowRight, ArrowUp, Check, ChevronDown, CircleHelp,
-  Download, File, FileImage, FileText, GripVertical, Layers3, LockKeyhole,
+  ArrowDown, ArrowDownAZ, ArrowUp, Check, ChevronDown, CircleHelp,
+  Download, File, FileImage, FileText, Layers3, LockKeyhole,
   Plus, RotateCcw, RotateCw, Scissors, Settings, ShieldCheck, Trash2, Undo2, X,
 } from 'lucide-react';
 import { PagePreview } from './PagePreview';
+import { PageGrid } from './PageGrid';
 import type { PdfPreview } from './pdf-preview';
 import { fileKind, filenameStem, type PageRef } from './pages';
 import { exportPageGroups, PAGE_LIMIT, type ExportScope } from './export-pages';
@@ -60,7 +61,6 @@ const FILE_LIMIT = 60 * 1024 * 1024;
 const SESSION_LIMIT = 150 * 1024 * 1024;
 const IMAGE_DPI_OPTIONS = [72, 150, 300];
 const DEFAULT_IMAGE_DPI = 150;
-const PAGE_DRAG = 'application/x-frondpdf-page';
 
 const options = [
   { id: 'workspace', icon: Layers3 },
@@ -110,7 +110,6 @@ export function App() {
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState<{ message: Message }>();
   const [fileHover, setFileHover] = useState(false);
-  const [dropPage, setDropPage] = useState<string>();
   const [previewId, setPreviewId] = useState<string>();
   const [outputPreview, setOutputPreview] = useState<OutputPreview>();
   const [showHelp, setShowHelp] = useState(false);
@@ -171,7 +170,6 @@ export function App() {
     setName('frondpdf');
     setFeedback(undefined);
     setFileHover(false);
-    setDropPage(undefined);
     setConfirmClear(false);
     setShowHelp(false);
   }
@@ -756,51 +754,10 @@ export function App() {
                     <button type="button" className="text-button" disabled={!selectedPages.length || Boolean(busy)} onClick={() => remove(selected)}><Trash2 size={16} /> {text.remove}</button>
                   </div>
                 </div>
-                <ol className="page-grid">
-                  {pages.map((page, index) => {
-                    const source = sources.get(page.sourceId)!;
-                    return (
-                      <li key={page.id} className={`page-card ${selected.has(page.id) ? 'selected' : ''} ${dropPage === page.id ? 'drop-target' : ''}`}
-                        onDragOver={(event) => {
-                          if (busy || !event.dataTransfer.types.includes(PAGE_DRAG)) return;
-                          event.preventDefault();
-                          event.dataTransfer.dropEffect = 'move';
-                          setDropPage(page.id);
-                        }}
-                        onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDropPage(undefined); }}
-                        onDrop={(event) => {
-                          const from = event.dataTransfer.getData(PAGE_DRAG);
-                          if (!from) return;
-                          event.preventDefault();
-                          setDropPage(undefined);
-                          move(from, index);
-                        }}
-                      >
-                        <div className="page-card-top">
-                          <label className="check-label">
-                            <input type="checkbox" aria-label={text.selectPage(index + 1)} checked={selected.has(page.id)} disabled={Boolean(busy)} onChange={() => select(page.id)} />
-                            <span>{index + 1}</span>
-                          </label>
-                          <span className="drag-handle" title={text.dragHandle} draggable={!busy}
-                            onDragStart={(event) => { event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData(PAGE_DRAG, page.id); }}
-                            onDragEnd={() => setDropPage(undefined)}
-                          ><GripVertical size={17} /></span>
-                        </div>
-                        <button type="button" className="thumbnail-button" aria-label={text.previewPage(index + 1)} onClick={() => setPreviewId(page.id)}>
-                          <PagePreview page={page} source={source} renderer={preview.current!} unavailableLabel={text.unavailablePreview}
-                            imageLayout={source.kind === 'pdf' ? undefined : imageLayout} />
-                        </button>
-                        <div className="page-caption" title={source.file.name}>{source.file.name}</div>
-                        <div className="page-actions">
-                          <button type="button" className="icon-button" title={text.moveEarlier} aria-label={text.movePageEarlier(index + 1)} disabled={index === 0 || Boolean(busy)} onClick={() => move(page.id, index - 1)}><ArrowLeft size={15} /></button>
-                          <button type="button" className="icon-button" title={text.moveLater} aria-label={text.movePageLater(index + 1)} disabled={index === pages.length - 1 || Boolean(busy)} onClick={() => move(page.id, index + 1)}><ArrowRight size={15} /></button>
-                          <button type="button" className="icon-button" title={text.rotateDegrees} aria-label={text.rotatePage(index + 1)} disabled={Boolean(busy)} onClick={() => rotate(new Set([page.id]))}><RotateCw size={15} /></button>
-                          <button type="button" className="icon-button" title={text.remove} aria-label={text.removePage(index + 1)} disabled={Boolean(busy)} onClick={() => remove(new Set([page.id]))}><X size={16} /></button>
-                        </div>
-                      </li>
-                    );
-                  })}
-                </ol>
+                <PageGrid pages={pages} sources={sources} selected={selected} disabled={Boolean(busy)}
+                  text={text} renderer={preview.current!} imageLayout={imageLayout} onSelect={select}
+                  onPreview={setPreviewId} onMove={move} onRotate={(id) => rotate(new Set([id]))}
+                  onRemove={(id) => remove(new Set([id]))} />
               </>
             )}
             {feedback && <div className={`feedback ${feedback.error ? 'feedback-error' : ''}`} role={feedback.error ? 'alert' : 'status'}>{feedback.error ? <CircleHelp size={17} /> : <Check size={17} />}<span>{feedback.message(text)}</span></div>}

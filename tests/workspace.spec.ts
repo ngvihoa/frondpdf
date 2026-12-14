@@ -453,7 +453,17 @@ test('reorders by drag and exports selected pages and named ZIP groups', async (
   ]);
   await expect(page.getByRole('alert')).toContainText('bad.png');
   await expect(page.locator('.page-card')).toHaveCount(2);
-  await page.locator('.drag-handle').nth(1).dragTo(page.locator('.page-card').nth(0));
+  const handle = (await page.getByRole('button', { name: 'Reorder page 2' }).boundingBox())!;
+  const firstCard = page.locator('.page-card').first();
+  const target = (await firstCard.boundingBox())!;
+  await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(target.x + target.width / 2, target.y + target.height / 2, { steps: 12 });
+  await expect(page.locator('.page-drag-overlay img')).toBeVisible();
+  await expect(firstCard).toHaveCSS('transition-property', 'transform');
+  await expect(firstCard).not.toHaveCSS('transform', 'none');
+  await page.mouse.up();
+  await expect(page.locator('.page-drag-overlay')).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Select page 1', exact: true }).check();
   await page.getByRole('button', { name: /Split & extract/ }).click();
   let download = page.waitForEvent('download');
@@ -480,6 +490,86 @@ test('reorders by drag and exports selected pages and named ZIP groups', async (
   expect(first.getPages().map((entry) => entry.getWidth())).toEqual([202, 201]);
   expect(second.getPages().map((entry) => entry.getWidth())).toEqual([201]);
   expect(networkRequests).toEqual([]);
+});
+
+test('reorders by keyboard, supports Escape and Undo, and honors reduced motion', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('/vi/', { waitUntil: 'networkidle' });
+  const fixture = await pdfFixture();
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'a.pdf', mimeType: 'application/pdf', buffer: fixture },
+    { name: 'b.pdf', mimeType: 'application/pdf', buffer: fixture },
+  ]);
+  const captions = page.locator('.page-grid .page-caption');
+  await expect(captions).toHaveText(['a.pdf', 'a.pdf', 'b.pdf', 'b.pdf']);
+  const handle = page.getByRole('button', { name: 'Đổi vị trí trang 3' });
+  const announcement = page.locator('[aria-live="assertive"]');
+  await handle.focus();
+  await page.keyboard.press('Space');
+  await expect(page.locator('.page-drag-overlay')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(announcement).toContainText('Vị trí 2 trên 4');
+  await expect(page.locator('.page-card').nth(1)).toHaveCSS('transition-duration', '0s');
+  await page.keyboard.press('Escape');
+  await expect(captions).toHaveText(['a.pdf', 'a.pdf', 'b.pdf', 'b.pdf']);
+  await expect(handle).toBeFocused();
+
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.page-drag-overlay')).toBeVisible();
+  await page.keyboard.press('ArrowLeft');
+  await expect(announcement).toContainText('Vị trí 2 trên 4');
+  await page.keyboard.press('Enter');
+  await expect(captions).toHaveText(['a.pdf', 'b.pdf', 'a.pdf', 'b.pdf']);
+  await expect(page.getByRole('button', { name: 'Đổi vị trí trang 2' })).toBeFocused();
+  await page.getByRole('button', { name: 'Hoàn tác' }).click();
+  await expect(captions).toHaveText(['a.pdf', 'a.pdf', 'b.pdf', 'b.pdf']);
+});
+
+test.describe('touch page reordering', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('drags a page across rows and cancels a drop outside the grid', async ({ page, context }) => {
+    await page.goto('/', { waitUntil: 'networkidle' });
+    const fixture = await pdfFixture();
+    await page.locator('input[type=file]').setInputFiles([
+      { name: 'a.pdf', mimeType: 'application/pdf', buffer: fixture },
+      { name: 'b.pdf', mimeType: 'application/pdf', buffer: fixture },
+    ]);
+    const cards = page.locator('.page-card');
+    const captions = cards.locator('.page-caption');
+    await expect(captions).toHaveText(['a.pdf', 'a.pdf', 'b.pdf', 'b.pdf']);
+    await page.locator('.selection-toolbar').evaluate((element) => element.scrollIntoView());
+    const touch = await context.newCDPSession(page);
+    const handle = page.getByRole('button', { name: 'Reorder page 1' });
+    const destination = (await cards.nth(2).boundingBox())!;
+    const grid = (await page.locator('.page-grid').boundingBox())!;
+    const moveTouch = (x: number, y: number) => touch.send('Input.dispatchTouchEvent', { type: 'touchMove', touchPoints: [{ x, y }] });
+    const endTouch = () => touch.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] });
+    const startTouch = async () => {
+      const box = (await handle.boundingBox())!;
+      const x = box.x + box.width / 2;
+      const y = box.y + box.height / 2;
+      await touch.send('Input.dispatchTouchEvent', { type: 'touchStart', touchPoints: [{ x, y }] });
+      await moveTouch(x, y + 10);
+      await expect(page.locator('.page-drag-overlay')).toBeVisible();
+    };
+    const announcement = page.locator('[aria-live="assertive"]');
+
+    await startTouch();
+    await moveTouch(destination.x + destination.width / 2, destination.y + destination.height / 2);
+    await expect(announcement).toContainText('Position 3 of 4');
+    await moveTouch(grid.x - 4, destination.y + destination.height / 2);
+    await endTouch();
+    await expect(page.locator('.page-drag-overlay')).toHaveCount(0);
+    await expect(captions).toHaveText(['a.pdf', 'a.pdf', 'b.pdf', 'b.pdf']);
+
+    await startTouch();
+    await moveTouch(destination.x + destination.width / 2, destination.y + destination.height / 2);
+    await expect(announcement).toContainText('Position 3 of 4');
+    await endTouch();
+    await expect(captions).toHaveText(['a.pdf', 'b.pdf', 'a.pdf', 'b.pdf']);
+    await touch.detach();
+  });
 });
 
 test('converts an image to A4 at mobile width', async ({ page }) => {
@@ -608,7 +698,7 @@ test('compresses image pages offline while preserving custom layout and source P
   await page.getByLabel('Image quality').selectOption('small');
   const compressed = await exportBytes();
   expect(compressed.length).toBeLessThan(full.length * 0.7);
-  await expect(page.getByRole('status')).toContainText('Download size:');
+  await expect(page.locator('.feedback').getByText(/Download size:/)).toBeVisible();
 
   const pdf = await PDFDocument.load(compressed);
   expect(pdf.getPageCount()).toBe(4);
@@ -768,7 +858,7 @@ test('switches languages offline without losing work or leaving stale messages',
   await page.goBack();
   await expect(page.locator('html')).toHaveAttribute('lang', 'en');
   await expect(page.locator('.page-card')).toHaveCount(2);
-  await expect(page.getByRole('status')).toContainText('Your file is ready.');
+  await expect(page.locator('.feedback').getByText(/Your file is ready\./)).toBeVisible();
 });
 
 test('ships indexable localized HTML and discovery files', async ({ request }) => {
