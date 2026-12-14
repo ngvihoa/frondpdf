@@ -36,6 +36,13 @@ export default defineConfig({
         'fflate/LICENSE',
         '@arshad-shah/qpdf-wasm/LICENSE',
         '@arshad-shah/qpdf-wasm/THIRD_PARTY_LICENSES',
+        '@signpdf/placeholder-pdf-lib/LICENSE',
+        '@signpdf/signer-p12/LICENSE',
+        '@signpdf/utils/LICENSE',
+        'node-forge/LICENSE',
+        'buffer/LICENSE',
+        'base64-js/LICENSE',
+        'ieee754/LICENSE',
       ];
       const source = paths.map((path) =>
         `${path}\n\n${readFileSync(new URL(`./node_modules/${path}`, import.meta.url), 'utf8')}`,

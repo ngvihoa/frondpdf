@@ -18,6 +18,14 @@ Compression runs in the export worker on the selected original PDF. The three pr
 
 The first version handles opaque 8-bit RGB and grayscale image streams encoded as JPEG or plain Flate, up to 16 million pixels and 8,192 pixels on either axis. It leaves inline images, images with masks, and unsupported encodings unchanged. PDFs with signature fields are ineligible. Downloads are available only when the resulting PDF is smaller than the original.
 
+## Signing source PDFs
+
+The signing panel signs every page of the selected PDF. To sign workspace edits, export those edits first, then add that PDF as a source. FrondPDF creates an invisible PDF signature field and embeds a detached SHA-256/RSA CMS signature (`adbe.pkcs7.detached`). The signature covers the complete output except the signature value itself. PDF readers check document integrity and evaluate the attached certificate against their own trust settings.
+
+The signer accepts PKCS#12 files (`.p12` or `.pfx`) up to 1 MB containing a matching RSA certificate and private key. The source PDF limit is 20 MB. It uses the device clock for the signing time. Trusted timestamps, hardware tokens, and long-term validation data are outside this signing flow.
+
+A dedicated worker receives the certificate bundle and passphrase for one signing operation and terminates afterward. The certificate bundle, passphrase, and private key stay out of draft storage. The signed copy is a download. The app refuses PDFs containing signature fields or certification entries because signing rewrites the document. It also refuses XFA forms.
+
 ## Session data
 
 The app reads only files the user chooses and holds them in tab or worker memory for preview and export. By default, it does not write documents or workspace data to browser storage. It uses no telemetry, upload API, or third-party CDN for document processing. The production [Content Security Policy](../vercel.json) includes `connect-src 'none'`.
