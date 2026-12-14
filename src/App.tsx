@@ -18,6 +18,8 @@ import {
 import { defaultImageLayout, imageLayoutError, type ImageLayoutOptions, type ImageQuality } from './image-layout';
 import { ImageExportSettings } from './ImageExportSettings';
 import type { ExportRequest } from './export-worker';
+import { CompressionPanel } from './CompressionPanel';
+import type { CompressionPreset } from './compression-options';
 import { exportPageImages, runExportWorker, type ImageFormat } from './image-export';
 import { copy, localeFromPath, localePaths, type Copy, type ErrorCode, type Locale } from './locale';
 import { seoFor } from './seo';
@@ -30,7 +32,7 @@ type Entry = DraftSource;
 type History = { pages: PageRef[]; past: PageRef[][]; future: PageRef[][] };
 type Message = (text: Copy) => string;
 type Feedback = { message: Message; error?: boolean };
-type ActiveJob = { kind: 'import' | 'export' | 'preview'; cancel?: () => void };
+type ActiveJob = { kind: 'import' | 'export' | 'preview' | 'compress'; cancel?: () => void };
 type OutputPreview = {
   pages: PageRef[];
   numbers?: (PageNumber | undefined)[];
@@ -131,6 +133,7 @@ export function App() {
   const { pages, past, future } = history;
   const selectedPages = pages.filter((page) => selected.has(page.id));
   const currentSources = new Set(pages.map((page) => page.sourceId));
+  const pdfSources = [...currentSources].map((id) => sources.get(id)!).filter((source) => source.kind === 'pdf');
   const imagePages = pages.filter((page) => sources.get(page.sourceId)?.kind !== 'pdf');
   const hasImages = imagePages.length > 0;
   const hasInteractiveContent = [...currentSources].some((id) => sources.get(id)?.hasInteractiveContent);
@@ -445,6 +448,41 @@ export function App() {
     }, 30_000);
   }
 
+  function cancelExport() {
+    activeJob.current?.cancel?.();
+    activeJob.current = null;
+    setBusy(undefined);
+    setFeedback({ message: (labels) => labels.exportCanceled });
+  }
+
+  async function compressSource(file: File, preset: CompressionPreset) {
+    if (!toolsReady || activeJob.current) return;
+    const controller = new AbortController();
+    const job: ActiveJob = { kind: 'compress', cancel: () => controller.abort() };
+    activeJob.current = job;
+    setFeedback(undefined);
+    setBusy({ message: (labels) => labels.compressReading });
+    try {
+      const result = await runExportWorker(new toolkit.ExportWorker(), { compress: file, preset }, controller.signal, (completed, total) => {
+        if (activeJob.current === job) {
+          setBusy({ message: (labels) => completed === total ? labels.building : labels.compressProgress(completed, total) });
+        }
+      });
+      if (activeJob.current !== job) return;
+      if (result.compression?.status === 'smaller') finishDownload(result.blob, `${filenameStem(file.name)}-compressed.pdf`);
+      return result.compression;
+    } catch (error) {
+      if (activeJob.current !== job) return;
+      const code: ErrorCode = error instanceof WorkspaceError ? error.code : 'exportFailed';
+      return code;
+    } finally {
+      if (activeJob.current === job) {
+        activeJob.current = null;
+        setBusy(undefined);
+      }
+    }
+  }
+
   function prepareExport() {
     try {
       const groups = exportPageGroups(pages, selectedPages, scope, ranges, format === 'zip');
@@ -540,7 +578,7 @@ export function App() {
       } catch {
         throw new WorkspaceError('startExport');
       }
-      return runExportWorker(worker, request, controller.signal, progress);
+      return runExportWorker(worker, request, controller.signal, progress).then(({ blob }) => blob);
     };
     try {
       let filename = `${stem}.${format}`;
@@ -834,17 +872,15 @@ export function App() {
             </fieldset>
             {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
             <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {imageFormat ? text.downloadImages : format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
-            {busy && <p className="export-progress" role="status">{busy.message(text)}</p>}
+            {busy && activeJob.current?.kind !== 'compress' && <p className="export-progress" role="status">{busy.message(text)}</p>}
             {busy && activeJob.current?.kind === 'export' && (
-              <button className="text-button cancel-export" type="button" onClick={() => {
-                activeJob.current?.cancel?.();
-                activeJob.current = null;
-                setBusy(undefined);
-                setFeedback({ message: (labels) => labels.exportCanceled });
-              }}>{text.cancelExport}</button>
+              <button className="text-button cancel-export" type="button" onClick={cancelExport}>{text.cancelExport}</button>
             )}
           </form>
           <div className="export-privacy"><LockKeyhole size={15} /> {text.exportPrivacy}</div>
+          {pdfSources.length > 0 && <CompressionPanel text={text} sources={pdfSources} disabled={!toolsReady || Boolean(busy)}
+            progress={activeJob.current?.kind === 'compress' ? busy?.message(text) : undefined}
+            onCompress={compressSource} onCancel={cancelExport} />}
         </aside>
       </main>
 

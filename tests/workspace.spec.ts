@@ -1,6 +1,6 @@
 import { expect, test, type Download } from '@playwright/test';
 import { unzipSync } from 'fflate';
-import { PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, StandardFonts } from 'pdf-lib';
+import { decodePDFRawStream, degrees, PDFArray, PDFDict, PDFDocument, PDFName, PDFNumber, PDFRawStream, rgb, StandardFonts } from 'pdf-lib';
 
 async function pdfFixture() {
   const pdf = await PDFDocument.create();
@@ -618,6 +618,129 @@ test('compresses image pages offline while preserving custom layout and source P
   const xObjects = pdf.getPage(1).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
   const image = xObjects.lookup(xObjects.keys()[0], PDFRawStream);
   expect(image.dict.has(PDFName.of('SMask'))).toBeTruthy();
+});
+
+test('compresses scanned PDF images offline while retaining page geometry, selectable text and vectors', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  const rasters = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = 1500;
+    canvas.height = 1800;
+    const ctx = canvas.getContext('2d')!;
+    const pixels = ctx.createImageData(canvas.width, canvas.height);
+    let seed = 12345;
+    for (let i = 0; i < pixels.data.length; i += 4) {
+      seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+      pixels.data.set([seed >>> 24, 60 + (seed >>> 26), 125, 255], i);
+    }
+    ctx.putImageData(pixels, 0, 0);
+    return {
+      jpeg: canvas.toDataURL('image/jpeg', .98).split(',')[1],
+      png: canvas.toDataURL('image/png').split(',')[1],
+    };
+  });
+  const input = await PDFDocument.create();
+  const font = await input.embedFont(StandardFonts.Helvetica);
+  const jpeg = await input.embedJpg(Buffer.from(rasters.jpeg, 'base64'));
+  const png = await input.embedPng(Buffer.from(rasters.png, 'base64'));
+  const scan = input.addPage([300, 360]);
+  scan.drawImage(jpeg, { x: 0, y: 0, width: 300, height: 360 });
+  const mixed = input.addPage([420, 310]);
+  mixed.setRotation(degrees(270));
+  mixed.setCropBox(10, 20, 400, 270);
+  mixed.drawImage(png, { x: 80, y: 60, width: 140, height: 180 });
+  mixed.drawRectangle({ x: 30, y: 30, width: 60, height: 30, color: rgb(1, 0, 0) });
+  mixed.drawText('Selectable review notes', { x: 35, y: 240, font, size: 18 });
+  const inputBytes = Buffer.from(await input.save());
+
+  await page.locator('input[type=file]').setInputFiles({ name: 'mixed-scan.pdf', mimeType: 'application/pdf', buffer: inputBytes });
+  await expect(page.locator('.page-card')).toHaveCount(2);
+  const panel = page.locator('.compression-panel');
+  await panel.getByText('Compress a source PDF', { exact: true }).click();
+  await panel.getByLabel('Compression preset').selectOption('small');
+  const pending = page.waitForEvent('download');
+  await panel.getByRole('button', { name: 'Compress and download' }).click();
+  const artifact = await pending;
+  expect(artifact.suggestedFilename()).toBe('mixed-scan-compressed.pdf');
+  const outputBytes = await downloadedBytes(artifact);
+  expect(outputBytes.length).toBeLessThan(inputBytes.length * .6);
+  await expect(panel.getByRole('status')).toContainText(/Original [\d.]+ MB · Result [\d.]+ (KB|MB)/);
+  await expect(panel.getByRole('status')).toContainText('Compressed PDF downloaded.');
+  expect(requests).toEqual([]);
+
+  const before = await PDFDocument.load(inputBytes);
+  const after = await PDFDocument.load(outputBytes);
+  expect(after.getPageCount()).toBe(2);
+  for (const index of [0, 1]) {
+    const oldPage = before.getPage(index);
+    const newPage = after.getPage(index);
+    expect(newPage.getMediaBox()).toEqual(oldPage.getMediaBox());
+    expect(newPage.getCropBox()).toEqual(oldPage.getCropBox());
+    expect(newPage.getRotation()).toEqual(oldPage.getRotation());
+    const content = (pdfPage: typeof oldPage) =>
+      decodePDFRawStream((pdfPage.node.Contents() as PDFArray).lookup(0, PDFRawStream)).decode();
+    expect(content(newPage)).toEqual(content(oldPage));
+    const xObjects = newPage.node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+    const image = xObjects.lookup(xObjects.keys()[0], PDFRawStream);
+    expect(image.dict.lookup(PDFName.of('Height'), PDFNumber).asNumber()).toBe(1400);
+    expect(image.dict.lookup(PDFName.of('Filter'))).toBe(PDFName.of('DCTDecode'));
+  }
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  const loading = getDocument({ data: new Uint8Array(outputBytes), useSystemFonts: true });
+  const document = await loading.promise;
+  const text = await (await document.getPage(2)).getTextContent();
+  expect(text.items.map((item) => 'str' in item ? item.str : '').join(' ')).toContain('Selectable review notes');
+  await loading.destroy();
+});
+
+test('explains when compression produces no downloadable improvement', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const pixelRasters = await page.evaluate(() => {
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = 1;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgba(255, 0, 0, 0.5)';
+    ctx.fillRect(0, 0, 1, 1);
+    const transparent = canvas.toDataURL().split(',')[1];
+    ctx.fillStyle = '#f00';
+    ctx.fillRect(0, 0, 1, 1);
+    return { transparent, opaque: canvas.toDataURL().split(',')[1] };
+  });
+  async function pdfWithImage(data: string) {
+    const pdf = await PDFDocument.create();
+    const image = await pdf.embedPng(Buffer.from(data, 'base64'));
+    pdf.addPage().drawImage(image);
+    return Buffer.from(await pdf.save());
+  }
+  await page.locator('input[type=file]').setInputFiles([
+    { name: 'text.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() },
+    { name: 'transparent.pdf', mimeType: 'application/pdf', buffer: await pdfWithImage(pixelRasters.transparent) },
+    { name: 'already-small.pdf', mimeType: 'application/pdf', buffer: await pdfWithImage(pixelRasters.opaque) },
+  ]);
+  await expect(page.locator('.page-card')).toHaveCount(4);
+  const panel = page.locator('.compression-panel');
+  await panel.getByText('Compress a source PDF', { exact: true }).click();
+  const downloads: string[] = [];
+  page.on('download', (download) => downloads.push(download.suggestedFilename()));
+  const cases = [
+    { name: 'text.pdf', message: 'no embedded images' },
+    { name: 'transparent.pdf', message: 'unsupported formats' },
+    { name: 'already-small.pdf', message: 'did not make this PDF smaller' },
+  ];
+  for (const { name, message } of cases) {
+    await panel.getByLabel('Source PDF').selectOption({ label: name });
+    await panel.getByRole('button', { name: 'Compress and download' }).click();
+    await expect(panel.getByRole('status')).toContainText(message);
+  }
+  await page.getByRole('link', { name: 'Tiếng Việt' }).click();
+  await expect(panel.getByLabel('Mức nén')).toHaveValue('balanced');
+  await expect(panel.getByRole('status')).toContainText('Bản gốc');
+  expect(downloads).toEqual([]);
 });
 
 test('switches languages offline without losing work or leaving stale messages', async ({ context, page }) => {
