@@ -1,6 +1,6 @@
 import { expect, test, type Download } from '@playwright/test';
 import { createHash, verify } from 'node:crypto';
-import { writeFile } from 'node:fs/promises';
+import { readFile, writeFile } from 'node:fs/promises';
 import forge from 'node-forge';
 import { encrypt, run as runQpdf } from '@arshad-shah/qpdf-wasm';
 import { unzipSync } from 'fflate';
@@ -20,6 +20,112 @@ async function downloadedBytes(download: Download) {
   for await (const chunk of stream) chunks.push(Buffer.from(chunk));
   return Buffer.concat(chunks);
 }
+
+test('permanently redacts selectable text and scan pixels from the synthetic fixture offline', async ({ page, context }, testInfo) => {
+  const fixture = await readFile(new URL('./fixtures/redaction-synthetic.pdf', import.meta.url));
+  const source = await PDFDocument.load(fixture);
+  expect(source.getSubject()).toBe('HIDDEN-METADATA-TEST-721');
+  expect(source.catalog.has(PDFName.of('OCProperties'))).toBe(true);
+  expect(source.catalog.has(PDFName.of('Names'))).toBe(true);
+  const { getDocument } = await import('pdfjs-dist/legacy/build/pdf.mjs');
+  async function extractText(bytes: Buffer) {
+    const loading = getDocument({ data: new Uint8Array(bytes), useSystemFonts: true });
+    try {
+      const reader = await loading.promise;
+      return await Promise.all(Array.from({ length: reader.numPages }, async (_, index) => {
+        const { items } = await (await reader.getPage(index + 1)).getTextContent();
+        return items.map((item) => 'str' in item ? item.str : '').join(' ');
+      }));
+    } finally {
+      await loading.destroy();
+    }
+  }
+  const originalText = await extractText(fixture);
+  expect(originalText[0]).toContain('DEMO-ID-431927');
+  expect(originalText[1]).toContain('OCR-HIDDEN-88261');
+
+  await page.goto('/vi/', { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  await page.locator('input[type=file][multiple]').setInputFiles({
+    name: 'redaction-synthetic.pdf', mimeType: 'application/pdf', buffer: fixture,
+  });
+  await page.locator('.redaction-panel summary').click();
+  await page.getByRole('button', { name: 'Đánh dấu vùng cần xóa' }).click();
+  const editor = page.getByRole('dialog', { name: 'Xóa vĩnh viễn nội dung PDF' });
+  const preview = editor.getByRole('img', { name: 'Xem trước trang để đánh dấu vùng cần xóa' });
+  const exportButton = editor.getByRole('button', { name: 'Xóa nội dung và tải xuống' });
+  await expect(exportButton).toBeDisabled();
+
+  async function addRegion(left: number, top: number, right: number, bottom: number) {
+    await expect(preview).toBeVisible();
+    const form = editor.locator('.redaction-coordinates');
+    if (await form.getAttribute('open') === null) await form.locator('summary').click();
+    for (const [label, value] of [['Trái (%)', left], ['Trên (%)', top], ['Phải (%)', right], ['Dưới (%)', bottom]]) {
+      await form.getByLabel(String(label), { exact: true }).fill(String(value));
+    }
+    await form.getByRole('button', { name: 'Thêm vùng' }).click();
+  }
+  await addRegion(36, 34, 73, 39);
+  await expect(editor.locator('.redaction-region')).toHaveCount(1);
+  await editor.getByRole('button', { name: 'Hoàn tác vùng cuối' }).click();
+  await expect(editor.locator('.redaction-region')).toHaveCount(0);
+  await addRegion(36, 34, 73, 39);
+  await editor.getByRole('button', { name: 'Trang sau' }).click();
+  await expect(preview).toBeVisible();
+  const box = (await preview.boundingBox())!;
+  await page.mouse.move(box.x + .10 * box.width, box.y + .32 * box.height);
+  await page.mouse.down();
+  await page.mouse.move(box.x + .80 * box.width, box.y + .38 * box.height, { steps: 6 });
+  await page.mouse.up();
+  await expect(editor.locator('.redaction-region')).toHaveCount(1);
+  await addRegion(14, 51, 87, 64);
+  await expect(editor.locator('.redaction-region')).toHaveCount(2);
+  const pending = page.waitForEvent('download');
+  await exportButton.click();
+  const download = await pending;
+  expect(download.suggestedFilename()).toBe('redaction-synthetic-redacted.pdf');
+  const bytes = await downloadedBytes(download);
+  await expect(editor.getByRole('status')).toHaveText('Đã tải PDF sau khi xóa nội dung.');
+  expect(await extractText(bytes)).toEqual(['', '']);
+  const output = await PDFDocument.load(bytes);
+  expect(output.getPages().map((outputPage) => outputPage.getSize())).toEqual(source.getPages().map((inputPage) => inputPage.getSize()));
+  expect(output.getSubject()).toBeUndefined();
+  expect(output.catalog.has(PDFName.of('OCProperties'))).toBe(false);
+  expect(output.catalog.has(PDFName.of('Names'))).toBe(false);
+  expect(output.catalog.has(PDFName.of('AcroForm'))).toBe(false);
+  const images = output.context.enumerateIndirectObjects().flatMap(([, object]) =>
+    object instanceof PDFRawStream && object.dict.get(PDFName.of('Subtype')) === PDFName.of('Image') ? [object] : []);
+  expect(images).toHaveLength(2);
+  function pixel(image: PDFRawStream, x: number, y: number) {
+    const pixels = decodePDFRawStream(image).decode();
+    const width = image.dict.lookup(PDFName.of('Width'), PDFNumber).asNumber();
+    const height = image.dict.lookup(PDFName.of('Height'), PDFNumber).asNumber();
+    const index = (Math.floor(y * height) * width + Math.floor(x * width)) * 3;
+    return Array.from(pixels.subarray(index, index + 3));
+  }
+  expect(pixel(images[0], .50, .36)).toEqual([0, 0, 0]);
+  expect(pixel(images[1], .50, .35)).toEqual([0, 0, 0]);
+  expect(pixel(images[1], .50, .57)).toEqual([0, 0, 0]);
+  expect(pixel(images[1], .50, .70)).not.toEqual([0, 0, 0]);
+  expect(images[1].dict.lookup(PDFName.of('Width'), PDFNumber).asNumber()).toBe(960);
+  expect(requests).toEqual([]);
+  await writeFile(testInfo.outputPath('redaction-synthetic-redacted.pdf'), bytes);
+  await editor.getByRole('button', { name: 'Đóng', exact: true }).click();
+
+  const unsafe = await PDFDocument.load(fixture);
+  unsafe.getForm().createTextField('private-form-field').addToPage(unsafe.getPage(0));
+  await page.locator('input[type=file][multiple]').setInputFiles({
+    name: 'form.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await unsafe.save()),
+  });
+  await page.getByLabel('PDF cần xóa nội dung').selectOption({ label: 'form.pdf' });
+  await page.getByRole('button', { name: 'Đánh dấu vùng cần xóa' }).click();
+  await expect(editor.getByRole('alert')).toContainText('biểu mẫu');
+  await expect(exportButton).toHaveCount(0);
+});
 
 test('signs a source PDF offline and detects a change to its signed bytes', async ({ page, context }, testInfo) => {
   const keys = forge.pki.rsa.generateKeyPair({ bits: 2048 });

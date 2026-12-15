@@ -1,4 +1,4 @@
-import { getDocument, PDFWorker, type PDFDocumentLoadingTask } from 'pdfjs-dist';
+import { AnnotationMode, getDocument, PDFWorker, type PDFDocumentLoadingTask } from 'pdfjs-dist';
 import PreviewWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
 import { WorkspaceError } from './workspace-error';
 import { canvasDimensions, type RasterSize } from './page-raster';
@@ -24,7 +24,7 @@ export class PdfPreview {
   private readonly worker = PDFWorker.create({ port: this.port });
   private readonly tasks = new Map<string, PDFDocumentLoadingTask>();
 
-  async open(id: string, file: File) {
+  async open(id: string, file: File, strict = false) {
     const task = getDocument({
       data: new Uint8Array(await file.arrayBuffer()),
       worker: this.worker,
@@ -32,7 +32,8 @@ export class PdfPreview {
       useWorkerFetch: false,
       useSystemFonts: true,
       enableXfa: false,
-      maxImageSize: 32_000_000,
+      stopAtErrors: strict,
+      maxImageSize: strict ? -1 : 32_000_000,
       canvasMaxAreaInBytes: 64_000_000,
     });
     this.tasks.set(id, task);
@@ -63,7 +64,7 @@ export class PdfPreview {
     await task?.destroy();
   }
 
-  async draw(id: string, index: number, rotation: number, canvas: HTMLCanvasElement, size: RasterSize, signal: AbortSignal) {
+  async draw(id: string, index: number, rotation: number, canvas: HTMLCanvasElement, size: RasterSize, signal: AbortSignal, omitAnnotations = false) {
     const task = this.tasks.get(id);
     if (!task) throw new WorkspaceError('unreadable');
     const pdf = await task.promise;
@@ -75,12 +76,19 @@ export class PdfPreview {
     const viewport = page.getViewport({ scale, rotation: angle });
     canvas.width = width;
     canvas.height = height;
-    const render = page.render({ canvas, viewport });
+    const render = page.render({
+      canvas, viewport,
+      annotationMode: omitAnnotations ? AnnotationMode.DISABLE : AnnotationMode.ENABLE,
+      // Redaction preview and output must map normalized coordinates to the same page positions.
+      transform: omitAnnotations ? [width / viewport.width, 0, 0, height / viewport.height, 0, 0] : undefined,
+    });
     const cancel = () => render.cancel();
     signal.addEventListener('abort', cancel, { once: true });
     try {
       await render.promise;
-      return { width: natural.width / page.userUnit, height: natural.height / page.userUnit };
+      return omitAnnotations
+        ? { width: natural.width, height: natural.height }
+        : { width: natural.width / page.userUnit, height: natural.height / page.userUnit };
     } finally {
       signal.removeEventListener('abort', cancel);
       page.cleanup();

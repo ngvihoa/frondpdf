@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowDownAZ, ArrowUp, Check, ChevronDown, CircleHelp,
   Download, File, FileImage, FileText, Layers3, LockKeyhole,
@@ -70,6 +70,7 @@ const PROTECTED_FILE_LIMIT = 30 * 1024 * 1024;
 const SESSION_LIMIT = 150 * 1024 * 1024;
 const IMAGE_DPI_OPTIONS = [72, 150, 300];
 const DEFAULT_IMAGE_DPI = 150;
+const RedactionEditor = lazy(() => import('./RedactionEditor').then(({ RedactionEditor }) => ({ default: RedactionEditor })));
 
 const options = [
   { id: 'workspace', icon: Layers3 },
@@ -204,6 +205,8 @@ export function App() {
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState<{ message: Message }>();
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPrompt>();
+  const [redactionSourceId, setRedactionSourceId] = useState('');
+  const [showRedaction, setShowRedaction] = useState(false);
   const [fileHover, setFileHover] = useState(false);
   const [previewId, setPreviewId] = useState<string>();
   const [outputPreview, setOutputPreview] = useState<OutputPreview>();
@@ -228,6 +231,7 @@ export function App() {
   const selectedPages = pages.filter((page) => selected.has(page.id));
   const currentSources = new Set(pages.map((page) => page.sourceId));
   const pdfSources = [...currentSources].map((id) => sources.get(id)!).filter((source) => source.kind === 'pdf');
+  const redactionSource = pdfSources.find(({ id }) => id === redactionSourceId) ?? pdfSources[0];
   const imagePages = pages.filter((page) => sources.get(page.sourceId)?.kind !== 'pdf');
   const hasImages = imagePages.length > 0;
   const hasInteractiveContent = [...currentSources].some((id) => sources.get(id)?.hasInteractiveContent);
@@ -254,6 +258,8 @@ export function App() {
     setOutputPreview(undefined);
     setBusy(undefined);
     setPasswordPrompt(undefined);
+    setShowRedaction(false);
+    setRedactionSourceId('');
     setMode('workspace');
     setScope('all');
     setRanges('');
@@ -281,6 +287,7 @@ export function App() {
     void import('./pdf-toolkit').then(setToolkit, () => setToolkit('failed'));
     void import('./pdf-password').catch(() => undefined);
     void import('./pdf-sign').catch(() => undefined);
+    void import('./RedactionEditor').catch(() => undefined);
     void cleanupExpiredDrafts().catch(() => undefined);
   }, []);
 
@@ -1017,12 +1024,32 @@ export function App() {
             onCompress={compressSource} onCancel={cancelExport} />}
           {pdfSources.length > 0 && <SignPanel text={text} sources={pdfSources} disabled={!toolsReady || Boolean(busy)}
             signing={activeJob.current?.kind === 'sign'} onSign={signSource} onCancel={cancelExport} />}
+          {redactionSource && <details className="redaction-panel">
+            <summary>{text.redactTitle}</summary>
+            <fieldset disabled={!toolsReady || Boolean(busy)}>
+              <label className="field">{text.redactSource}
+                <span className="select-field">
+                  <select value={redactionSource.id} onChange={(event) => setRedactionSourceId(event.target.value)}>
+                    {pdfSources.map(({ id, file }) => <option value={id} key={id}>{file.name}</option>)}
+                  </select>
+                  <ChevronDown size={16} />
+                </span>
+              </label>
+              <button type="button" className="button secondary" onClick={() => setShowRedaction(true)}>{text.redactOpen}</button>
+            </fieldset>
+          </details>}
         </aside>
       </main>
 
       <footer className="site-footer"><span>FrondPDF</span><button type="button" className="text-button" onClick={() => setShowHelp(true)}>{text.howTo}</button></footer>
 
       {passwordPrompt && <PdfPasswordDialog key={passwordPrompt.id} prompt={passwordPrompt} text={text} />}
+      {showRedaction && redactionSource && <Dialog title={text.redactTitle} closeLabel={text.close} close={() => setShowRedaction(false)}>
+        <Suspense fallback={<p role="status">{text.redactPreparing}</p>}>
+          <RedactionEditor key={redactionSource.id} source={redactionSource} text={text}
+            onDownload={(pdf, source) => finishDownload(pdf, `${filenameStem(source.name)}-redacted.pdf`)} />
+        </Suspense>
+      </Dialog>}
 
       {showSettings && <Dialog closeLabel={text.close} title={text.settings} close={() => { setDraftError(undefined); setShowSettings(false); }}>
         <label className="check-label draft-toggle">

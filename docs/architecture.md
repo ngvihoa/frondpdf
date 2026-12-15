@@ -26,6 +26,12 @@ The signer accepts PKCS#12 files (`.p12` or `.pfx`) up to 1 MB containing a matc
 
 A dedicated worker receives the certificate bundle and passphrase for one signing operation and terminates afterward. The certificate bundle, passphrase, and private key stay out of draft storage. The signed copy is a download. The app refuses PDFs containing signature fields or certification entries because signing rewrites the document. It also refuses XFA forms.
 
+## Permanently redacting source PDFs
+
+The editor lets users mark and preview regions on each page. Export renders every page at 144 DPI, overwrites the marked pixels on the canvas, and builds a new PDF using only the resulting page images. The export discards searchable text (including hidden OCR), source images, hidden layers, annotations, links, and document metadata. The input file is preserved. To redact workspace edits, export them first and open that PDF as a source. Review every page for repeated or unmarked sensitive content before sharing the copy.
+
+Redaction accepts readable PDF sources up to 30 MB and 50 pages. Signed or certified documents and interactive forms are rejected. Parsing or rendering failures and outputs that exceed the raster limits stop the download. Closing the editor clears its markings. The [synthetic fixture](../tests/fixtures/redaction-synthetic.pdf) contains selectable text, a scanned image, hidden OCR, an optional layer, and an attachment for regression testing.
+
 ## Session data
 
 The app reads only files the user chooses and holds them in tab or worker memory for preview and export. By default, it does not write documents or workspace data to browser storage. It uses no telemetry, upload API, or third-party CDN for document processing. The production [Content Security Policy](../vercel.json) includes `connect-src 'none'`.
