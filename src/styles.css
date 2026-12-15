@@ -235,9 +235,18 @@ h1, h2, h3, p { margin: 0; }
 .watermark-image-name button { flex-shrink: 0; }
 .download-button { width: 100%; margin-top: 19px; }
 .export-privacy { display: flex; align-items: center; justify-content: center; gap: 6px; color: var(--muted); font-size: .75rem; margin-top: 15px; }
-.compression-panel, .sign-panel { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--border); }
-.compression-panel summary, .sign-panel summary { cursor: pointer; font-size: .875rem; font-weight: 700; }
-.compression-panel[open] summary, .sign-panel[open] summary { margin-bottom: 12px; }
+.compression-panel, .sign-panel, .redaction-panel { margin-top: 15px; padding-top: 14px; border-top: 1px solid var(--border); }
+.compression-panel summary, .sign-panel summary, .redaction-panel summary { cursor: pointer; font-size: .875rem; font-weight: 700; }
+.compression-panel[open] summary, .sign-panel[open] summary, .redaction-panel[open] summary { margin-bottom: 12px; }
+.redaction-nav { display: flex; align-items: center; justify-content: space-between; margin-bottom: 10px; }
+.redaction-preview { position: relative; cursor: crosshair; touch-action: none; }
+.redaction-preview canvas { display: block; width: 100%; height: auto; background: #fff; box-shadow: 0 0 0 1px var(--border); }
+.redaction-region { position: absolute; pointer-events: none; background: #000; }
+.redaction-coordinates { margin-top: 12px; font-size: .875rem; }
+.redaction-coordinates summary { cursor: pointer; }
+.redaction-coordinates fieldset { display: flex; flex-wrap: wrap; align-items: end; gap: 8px; border: 0; padding: 8px 0 0; margin: 0; }
+.redaction-coordinates label { display: grid; gap: 4px; }
+.redaction-coordinates input { width: 72px; padding: 5px; }
 .compression-result { margin-top: 12px; color: var(--muted); font-size: .8125rem; line-height: 1.5; }
 .compression-result p + p { margin-top: 3px; }
 .export-notice, .export-progress { color: var(--muted); font-size: .8125rem; line-height: 1.5; margin-top: 12px; }
