@@ -360,7 +360,7 @@ test('exports a selected page as PNG and a page range as a JPG ZIP while offline
   }
 
   const single = await downloadImages();
-  expect(single.name).toBe('frondpdf.png');
+  expect(single.name).toBe('source.png');
   expect(single.bytes.subarray(0, 8)).toEqual(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
   expect([single.bytes.readUInt32BE(16), single.bytes.readUInt32BE(20)]).toEqual([320, 202]);
 
@@ -369,9 +369,9 @@ test('exports a selected page as PNG and a page range as a JPG ZIP while offline
   await page.getByLabel('Format').selectOption('jpg');
   await page.getByLabel('Image resolution').selectOption('150');
   const archive = await downloadImages();
-  expect(archive.name).toBe('frondpdf.zip');
+  expect(archive.name).toBe('source.zip');
   const files = unzipSync(archive.bytes);
-  expect(Object.keys(files)).toEqual(['frondpdf-001.jpg', 'frondpdf-002.jpg']);
+  expect(Object.keys(files)).toEqual(['source-001.jpg', 'source-002.jpg']);
   const dimensions = await page.evaluate(async (images) => {
     return Promise.all(images.map(async (bytes) => {
       const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: 'image/jpeg' }));
@@ -564,10 +564,13 @@ test('merges a PDF and an image offline and clears the session', async ({ contex
   });
   await context.setOffline(true);
   await page.locator('input[type=file]').setInputFiles([
+    { name: 'invalid.pdf', mimeType: 'application/pdf', buffer: Buffer.from('not a PDF') },
     { name: 'fixture.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() },
     { name: 'scan.png', mimeType: 'image/png', buffer: Buffer.from(image, 'base64') },
   ]);
   await expect(page.locator('.page-card')).toHaveCount(3);
+  const fileName = page.getByRole('textbox', { name: 'File name' });
+  await expect(fileName).toHaveValue('fixture');
   await expect(page.locator('.page-card canvas:visible')).toHaveCount(3);
   await page.getByRole('button', { name: 'Preview page 1' }).click();
   await expect(page.getByRole('dialog').locator('canvas:visible')).toHaveCount(1);
@@ -580,7 +583,7 @@ test('merges a PDF and an image offline and clears the session', async ({ contex
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download PDF' }).click();
   const artifact = await download;
-  expect(artifact.suggestedFilename()).toBe('frondpdf.pdf');
+  expect(artifact.suggestedFilename()).toBe('fixture.pdf');
   const output = await PDFDocument.load(await downloadedBytes(artifact));
   expect(output.getPageCount()).toBe(2);
   expect(output.getPage(0).getWidth()).toBe(202);
@@ -588,6 +591,18 @@ test('merges a PDF and an image offline and clears the session', async ({ contex
   expect(output.getPage(1).getSize()).toEqual({ width: 72, height: 36 });
   expect(requests).toEqual([]);
   expect(errors).toEqual([]);
+
+  await page.locator('input[type=file][multiple]').setInputFiles({
+    name: 'another.pdf', mimeType: 'application/pdf', buffer: await pdfFixture(),
+  });
+  await expect(page.locator('.page-card')).toHaveCount(4);
+  await expect(fileName).toHaveValue('fixture');
+  await fileName.fill('My export');
+  await page.locator('input[type=file][multiple]').setInputFiles({
+    name: 'another-batch.pdf', mimeType: 'application/pdf', buffer: await pdfFixture(),
+  });
+  await expect(page.locator('.page-card')).toHaveCount(6);
+  await expect(fileName).toHaveValue('My export');
 
   await page.getByRole('button', { name: 'Clear session', exact: true }).click();
   await page.getByRole('dialog').getByRole('button', { name: 'Clear session', exact: true }).click();
@@ -597,6 +612,7 @@ test('merges a PDF and an image offline and clears the session', async ({ contex
     name: 'offline-again.pdf', mimeType: 'application/pdf', buffer: await pdfFixture(),
   });
   await expect(page.locator('.page-card')).toHaveCount(2);
+  await expect(fileName).toHaveValue('offline-again');
   await context.setOffline(false);
   await page.reload();
   await expect(page.locator('.page-card')).toHaveCount(0);

@@ -59,7 +59,7 @@ type DraftWorkspace = {
   numbering?: NumberingOptions;
   watermark?: WatermarkOptions;
   watermarkImageId?: string;
-  name: string;
+  name?: string;
   imageLayout: ImageLayoutOptions;
   imageQuality: ImageQuality;
 };
@@ -201,7 +201,7 @@ export function App() {
   const [watermarkImage, setWatermarkImage] = useState<WatermarkImage>();
   const [imageLayout, setImageLayout] = useState(defaultImageLayout);
   const [imageQuality, setImageQuality] = useState<ImageQuality>('full');
-  const [name, setName] = useState('frondpdf');
+  const [customName, setCustomName] = useState<string>();
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState<{ message: Message }>();
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPrompt>();
@@ -228,6 +228,8 @@ export function App() {
   const downloadUrls = useRef(new Set<string>());
   const fileDragDepth = useRef(0);
   const { pages, past, future } = history;
+  const firstSource = sources.values().next().value;
+  const name = customName ?? filenameStem(firstSource?.file.name.replace(/\.(?:jpe?g|png)$/i, '') ?? '');
   const selectedPages = pages.filter((page) => selected.has(page.id));
   const currentSources = new Set(pages.map((page) => page.sourceId));
   const pdfSources = [...currentSources].map((id) => sources.get(id)!).filter((source) => source.kind === 'pdf');
@@ -270,7 +272,7 @@ export function App() {
     setWatermarkImage(undefined);
     setImageLayout(defaultImageLayout);
     setImageQuality('full');
-    setName('frondpdf');
+    setCustomName(undefined);
     setFeedback(undefined);
     setFileHover(false);
     setConfirmClear(false);
@@ -325,7 +327,7 @@ export function App() {
         if (savedWatermark && savedWatermark.kind !== 'pdf') {
           setWatermarkImage({ ...savedWatermark, kind: savedWatermark.kind });
         }
-        setName(workspace.name);
+        setCustomName(workspace.name);
         setImageLayout(workspace.imageLayout);
         setImageQuality(workspace.imageQuality);
         setDraft(stored);
@@ -353,7 +355,7 @@ export function App() {
       const savedPageIds = new Set(savedHistory.pages.map((page) => page.id));
       const snapshot = {
         history: savedHistory, mode, selected: [...selected].filter((id) => savedPageIds.has(id)),
-        scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering,
+        scope, ranges, format, name: customName, imageLayout, imageQuality, imageDpi, numbering,
         watermark, watermarkImageId: watermarkImage?.id,
       };
       if (watermarkImage) files.push(watermarkImage);
@@ -366,7 +368,7 @@ export function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, name, imageLayout, imageQuality, imageDpi, numbering, watermark, watermarkImage, sources]);
+  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, customName, imageLayout, imageQuality, imageDpi, numbering, watermark, watermarkImage, sources]);
 
   async function changeDraft(enabled: boolean, clearWorkspace = false) {
     if (changingDraft) return;
@@ -741,7 +743,7 @@ export function App() {
     if (!prepared) return;
     const { groups, ordered, exportSources, numbers, marked } = prepared;
     const zip = format === 'zip';
-    const stem = filenameStem(imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name);
+    const stem = customName === undefined ? name : filenameStem(imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name);
     const controller = new AbortController();
     const job: ActiveJob = { kind: 'export', cancel: () => controller.abort() };
     activeJob.current = job;
@@ -960,7 +962,7 @@ export function App() {
           <form onSubmit={exportWorkspace} noValidate>
             <fieldset disabled={Boolean(busy)}>
               <label className="field">{text.filename}
-                <span className="filename-field"><input value={name} maxLength={124} onChange={(event) => setName(event.target.value)} />{!imageFormat && <span>.{format}</span>}</span>
+                <span className="filename-field"><input value={name} maxLength={124} onChange={(event) => setCustomName(event.target.value)} />{!imageFormat && <span>.{format}</span>}</span>
               </label>
               <label className="field">{text.exportPages}
                 <span className="select-field">
