@@ -31,7 +31,7 @@ The tests cover static tool pages, offline navigation and import/export, PDF and
 
 The [public repository](https://github.com/ngvihoa/frondpdf) is linked to the `frondpdf` project in the `ngvihoas-projects` Vercel workspace. Pushes to `main` trigger production builds. The production URL is [frondpdf.vercel.app](https://frondpdf.vercel.app).
 
-To deploy your own instance, import the repository with the root directory set to the folder containing [`package.json`](../package.json). The [Vercel configuration](../vercel.json) selects Next.js, runs `npm run build`, and serves the static export from `out/`. Select Node.js 24 in Project Settings if required. You can also run `npx vercel --prod` from a directory linked to your Vercel project. The app needs no environment variables, storage services, or Vercel Functions.
+To deploy your own instance, import the repository with the root directory set to the folder containing [`package.json`](../package.json). The [Vercel configuration](../vercel.json) uses the **Other** framework preset, runs the Next.js build with `npm run build`, and serves the static export from `out/`. Select Node.js 24 in Project Settings if required. You can also run `npx vercel --prod` from a directory linked to your Vercel project. The app needs no environment variables, storage services, or Vercel Functions.
 
 To verify a deployment, open it in a fresh tab and let it finish loading. Disconnect from the network, import a sample PDF and image, reorder pages, and download the result. Open the exported PDF to verify the page order.
 
