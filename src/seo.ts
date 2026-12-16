@@ -10,12 +10,12 @@ export const languageAlternates = [
 const metadata = {
   en: {
     title: 'Merge, Split & Organize PDFs Online | FrondPDF',
-    description: 'Merge, split, reorder, and rotate PDF pages or convert JPG and PNG to PDF for free. FrondPDF processes files in your browser without uploading them.',
+    description: 'Merge, split, and reorder PDFs or convert JPG, PNG, WebP, and AVIF to PDF for free. FrondPDF processes files in your browser without uploads.',
     socialLocale: 'en_US',
   },
   vi: {
     title: 'Gộp, tách và sắp xếp PDF online | FrondPDF',
-    description: 'Gộp, tách, đổi thứ tự và xoay trang PDF hoặc chuyển ảnh JPG, PNG thành PDF miễn phí. FrondPDF xử lý tệp trên trình duyệt, không tải lên máy chủ.',
+    description: 'Gộp, tách, đổi thứ tự trang PDF hoặc chuyển JPG, PNG, WebP và AVIF thành PDF miễn phí. FrondPDF xử lý tệp ngay trên trình duyệt.',
     socialLocale: 'vi_VN',
   },
 };

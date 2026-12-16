@@ -47,7 +47,7 @@ async function addImage(output: PDFDocument, source: SourceFile, angle: number, 
     const { visible } = layout;
     const { width, height } = imageRasterSize(layout, options, quality);
     const canvas = new OffscreenCanvas(width, height);
-    const checkTransparency = source.kind === 'png' && quality !== 'full';
+    const checkTransparency = source.kind !== 'jpeg' && quality !== 'full';
     const context = canvas.getContext('2d', { willReadFrequently: checkTransparency });
     if (!context) throw new WorkspaceError('imageCanvas');
     context.scale(width / visible.width, height / visible.height);

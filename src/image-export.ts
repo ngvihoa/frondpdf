@@ -5,7 +5,8 @@ import type { PdfPreview } from './pdf-preview';
 import { drawImagePage } from './page-raster';
 import { WorkspaceError } from './workspace-error';
 
-export type ImageFormat = 'png' | 'jpg';
+export type ImageFormat = 'png' | 'jpg' | 'webp';
+const imageMime: Record<ImageFormat, string> = { png: 'image/png', jpg: 'image/jpeg', webp: 'image/webp' };
 
 export function runExportWorker(
   worker: Worker, request: ExportRequest, signal: AbortSignal,
@@ -54,7 +55,7 @@ export async function exportPageImages(
 ) {
   const canvas = document.createElement('canvas');
   const files: File[] = [];
-  const mime = options.format === 'png' ? 'image/png' : 'image/jpeg';
+  const mime = imageMime[options.format];
   let bytes = 0;
   try {
     for (const [index, page] of pages.entries()) {
@@ -67,7 +68,7 @@ export async function exportPageImages(
       }
       const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, mime, 0.92));
       signal.throwIfAborted();
-      if (!blob || blob.type !== mime) throw new WorkspaceError('imageEncoding');
+      if (!blob || blob.type !== mime) throw new WorkspaceError(options.format === 'webp' ? 'webpEncoding' : 'imageEncoding');
       bytes += blob.size;
       if (bytes > 200_000_000) throw new WorkspaceError('imageExportLimit');
       const suffix = pages.length === 1 ? '' : `-${String(index + 1).padStart(3, '0')}`;

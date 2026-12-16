@@ -4,20 +4,20 @@
 
 **Merge, split, and rearrange PDFs in your browser.**
 
-Combine documents and scans, extract the pages you need, or turn JPG and PNG images into a PDF. FrondPDF runs in your current tab, with no account or file uploads.
+Combine documents and scans, extract the pages you need, or turn images into a PDF. FrondPDF runs in your current tab, with no account or file uploads.
 
 **[Open FrondPDF](https://frondpdf.vercel.app)**
 
 ## What you can do
 
-- **Combine documents and images.** Drop in multiple PDFs, JPGs, or PNGs and assemble them in any order.
+- **Combine documents and images.** Drop in PDFs, JPGs, PNGs, or still WebP and AVIF images and assemble them in any order.
 - **Open password-protected PDFs.** Enter a known password in your browser. Unlocked working copies stay in the tab, and PDF downloads are saved without password protection.
 - **Digitally sign a PDF.** Sign a source PDF with your own RSA certificate and private key in a `.p12` or `.pfx` file, then verify the downloaded signature in a PDF reader.
 - **Permanently redact sensitive regions.** Mark areas in a source PDF and download a new copy made from redacted page images.
 - **Organize pages.** Preview, reorder, rotate, and remove pages. Sort images by filename with numbers in order, or undo and redo changes before export.
 - **Split or extract pages.** Export every page, a selection, or a range such as `1–3, 7`. Download one PDF or a ZIP containing separate PDFs.
 - **Make PDFs from images.** Set the paper size, orientation, margins, and placement. Choose full resolution or compress your image pages, then check the download size.
-- **Export pages as images.** Choose PNG or JPG and a resolution. Download one page as an image or multiple pages as a ZIP in workspace order.
+- **Export pages as images.** Choose PNG, JPG, or WebP and a resolution. Download one page as an image or multiple pages as a ZIP in workspace order. WebP export depends on your browser’s encoder.
 - **Extract text from PDFs.** Preview and download selected pages as UTF-8 TXT or Markdown. Scanned pages without a text layer require OCR.
 - **Number PDF pages.** Choose a position, starting number, and output page range. Preview the placement before downloading.
 - **Watermark PDF pages.** Preview a text or PNG/JPG watermark with your chosen placement, opacity, and output page range.
