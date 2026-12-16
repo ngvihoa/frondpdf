@@ -1,6 +1,6 @@
 # FrondPDF roadmap
 
-This is the proposed implementation order. Each feature has its own GitHub issue with scope and acceptance criteria. Use the issues to track progress.
+Each feature has a GitHub issue with scope, acceptance criteria, and current status.
 
 | Order | Feature | First deliverable | GitHub issue |
 | --- | --- | --- | --- |
@@ -14,6 +14,24 @@ This is the proposed implementation order. Each feature has its own GitHub issue
 | Compatibility work | Permanent redaction | Remove sensitive text or image content from marked areas, then verify the content is absent from the output. | [#8](https://github.com/ngvihoa/frondpdf/issues/8) |
 | Compatibility work | Certificate-based signing | Sign with a user-supplied certificate and independently verify signature integrity. | [#9](https://github.com/ngvihoa/frondpdf/issues/9) |
 
-Start with **PDF pages to images**, which can build on the existing PDF preview renderer. Compression for existing scan PDFs extends the current image compression, which applies when creating pages from JPG and PNG inputs.
-
 All features should work with English and Vietnamese controls, process documents on-device, and preserve the default in-memory session. The compatibility items need fixture-based verification before release, particularly for redaction, encryption, and signatures.
+
+## Conversion backlog
+
+Acrobat, Smallpdf, and iLovePDF all offer conversion between PDF and Office formats. PDF24 also covers plain text, Markdown, more image formats, embedded image extraction, and PDF/A. FrondPDF already imports JPG and PNG and renders complete PDF pages to JPG or PNG. The first additions extend those image workflows and expose the text already present in PDF pages. [Adobe Acrobat](https://www.adobe.com/acrobat/online/file-converter.html) · [Smallpdf](https://smallpdf.com/pdf-tools) · [iLovePDF](https://www.ilovepdf.com/) · [PDF24](https://tools.pdf24.org/en/all-tools)
+
+| Priority | Conversion | First deliverable | GitHub issue |
+| --- | --- | --- | --- |
+| First | PDF to TXT and Markdown | UTF-8 text extraction for selected pages, then Markdown for recognized structure. Scans can use offline OCR after [#5](https://github.com/ngvihoa/frondpdf/issues/5). | [#18](https://github.com/ngvihoa/frondpdf/issues/18) |
+| First | WebP and AVIF imports, WebP export | Create PDFs from more image formats and export selected pages as WebP where the browser supports encoding. | [#19](https://github.com/ngvihoa/frondpdf/issues/19) |
+| First | Extract embedded images | Download the images inside a PDF at their stored dimensions, with ZIP for multiple images. | [#21](https://github.com/ngvihoa/frondpdf/issues/21) |
+| Next | HEIC and TIFF to PDF | Convert phone photos and multipage TIFF scans, preserving orientation and page order. | [#20](https://github.com/ngvihoa/frondpdf/issues/20) |
+| Next | TXT and Markdown to PDF | Paginate UTF-8 content with Vietnamese fonts and common Markdown formatting. | [#22](https://github.com/ngvihoa/frondpdf/issues/22) |
+| Next | PDF tables to CSV and XLSX | Preview and export simple tables from text-based pages. | [#23](https://github.com/ngvihoa/frondpdf/issues/23) |
+| Next | PDF to PowerPoint | Place one PDF page image on each slide and preserve the selected page order. | [#25](https://github.com/ngvihoa/frondpdf/issues/25) |
+| Later | PDF to DOCX | Rebuild editable text for simple single-column documents and document layout limitations. | [#24](https://github.com/ngvihoa/frondpdf/issues/24) |
+| Later | Local HTML to PDF | Preview and print static files with self-contained assets. | [#26](https://github.com/ngvihoa/frondpdf/issues/26) |
+| Prototype | Office to PDF | Measure fidelity and browser resource use starting with DOCX, then assess XLSX and PPTX. | [#27](https://github.com/ngvihoa/frondpdf/issues/27) |
+| Prototype | PDF to PDF/A-2b | Determine which source files can yield valid archival output, verified with veraPDF. | [#28](https://github.com/ngvihoa/frondpdf/issues/28) |
+
+PDF.js exposes text items for extraction, which gives TXT a direct implementation path. DOCX and tables need to reconstruct reading order and structure from page content. WebP export needs an encoding check because canvas can fall back to PNG. A PDF/A release needs independent conformance checks for its declared profile. [PDF.js text API](https://mozilla.github.io/pdf.js/api/draft/module-pdfjsLib-PDFPageProxy.html) · [Canvas encoding](https://developer.mozilla.org/en-US/docs/Web/API/HTMLCanvasElement/toBlob) · [veraPDF validation](https://docs.verapdf.org/validation/)
