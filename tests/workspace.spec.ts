@@ -21,6 +21,53 @@ async function downloadedBytes(download: Download) {
   return Buffer.concat(chunks);
 }
 
+test('previews and exports UTF-8 TXT and Markdown from PDF pages offline', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  await page.locator('input[type=file][multiple]').setInputFiles(await Promise.all(
+    ['text-layout.pdf', 'scan-only.pdf'].map(async (name) => ({
+      name, mimeType: 'application/pdf',
+      buffer: await readFile(new URL(`./fixtures/conversions/${name}`, import.meta.url)),
+    })),
+  ));
+  await page.getByLabel('Format').selectOption('txt');
+  await page.getByRole('button', { name: 'Preview text' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Preview text' });
+  const preview = dialog.locator('pre');
+  await expect(preview).toContainText('Nguyễn Ánh, Đà Nẵng, cà phê.');
+  await expect(preview).toHaveText(/LEFT-1[\s\S]*LEFT-2[\s\S]*LEFT-3[\s\S]*RIGHT-1[\s\S]*RIGHT-2[\s\S]*RIGHT-3[\s\S]*LANDSCAPE-3/);
+  await expect(dialog).toContainText('Skipped 1 page without extractable text.');
+  const previewedText = await preview.textContent();
+  await dialog.getByRole('button', { name: 'Close' }).click();
+
+  async function downloadText(filename: string) {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download text' }).click();
+    const download = await pending;
+    expect(download.suggestedFilename()).toBe(filename);
+    return (await downloadedBytes(download)).toString('utf8');
+  }
+
+  expect(await downloadText('text-layout.txt')).toBe(previewedText);
+  await page.getByRole('button', { name: 'Move page 3 earlier' }).click();
+  await page.getByRole('button', { name: 'Move page 2 earlier' }).click();
+  await page.getByLabel('Format').selectOption('md');
+  await page.getByLabel('Pages to export').selectOption('ranges');
+  const ranges = page.getByRole('textbox', { name: /^Page ranges/ });
+  await ranges.fill('1–2');
+  const markdown = await downloadText('text-layout.md');
+  expect(markdown).toMatch(/^## Trang ngang\n[\s\S]*LANDSCAPE-3[\s\S]*\n---\n\n## Hồ sơ kiểm thử/);
+  expect(markdown).not.toContain('LEFT-1');
+  await ranges.fill('4');
+  await page.getByRole('button', { name: 'Preview text' }).click();
+  await expect(page.getByRole('alert')).toContainText('Scans and images require OCR.');
+  expect(requests).toEqual([]);
+});
+
 test('permanently redacts selectable text and scan pixels from the synthetic fixture offline', async ({ page, context }, testInfo) => {
   const fixture = await readFile(new URL('./fixtures/redaction-synthetic.pdf', import.meta.url));
   const source = await PDFDocument.load(fixture);

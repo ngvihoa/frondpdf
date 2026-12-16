@@ -24,7 +24,7 @@ Acrobat, Smallpdf, and iLovePDF all offer conversion between PDF and Office form
 
 | Priority | Conversion | First deliverable | GitHub issue |
 | --- | --- | --- | --- |
-| First | PDF to TXT and Markdown | UTF-8 text extraction for selected pages, then Markdown for recognized structure. Scans can use offline OCR after [#5](https://github.com/ngvihoa/frondpdf/issues/5). | [#18](https://github.com/ngvihoa/frondpdf/issues/18) |
+| Shipped | PDF to TXT and Markdown | Preview and export UTF-8 text from selected pages, with heading and bullet inference in Markdown. Scanned pages without a text layer need offline OCR [#5](https://github.com/ngvihoa/frondpdf/issues/5). | [#18](https://github.com/ngvihoa/frondpdf/issues/18) |
 | First | WebP and AVIF imports, WebP export | Create PDFs from more image formats and export selected pages as WebP where the browser supports encoding. | [#19](https://github.com/ngvihoa/frondpdf/issues/19) |
 | First | Extract embedded images | Download the images inside a PDF at their stored dimensions, with ZIP for multiple images. | [#21](https://github.com/ngvihoa/frondpdf/issues/21) |
 | Next | HEIC and TIFF to PDF | Convert phone photos and multipage TIFF scans, preserving orientation and page order. | [#20](https://github.com/ngvihoa/frondpdf/issues/20) |

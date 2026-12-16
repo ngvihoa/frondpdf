@@ -261,6 +261,7 @@ dialog::backdrop { background: #201c366b; }
 .dialog-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 13px; }
 .dialog-header h2 { font-size: 1.15rem; }
 .dialog-content p, .help-list { color: var(--muted); line-height: 1.6; margin: 0 0 12px; }
+.text-export-preview { max-height: 60vh; overflow: auto; overflow-wrap: anywhere; white-space: pre-wrap; line-height: 1.6; padding: 12px; background: #f7f7fc; border-radius: 8px; }
 .dialog-content .password-filename { color: var(--ink); font-weight: 650; overflow-wrap: anywhere; }
 .password-form .password-error { color: #922849; margin: 9px 0 0; }
 .password-form [role="status"] { margin-top: 9px; }

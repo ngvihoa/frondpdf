@@ -64,6 +64,17 @@ export class PdfPreview {
     await task?.destroy();
   }
 
+  async readText(id: string, index: number, signal: AbortSignal) {
+    const task = this.tasks.get(id);
+    if (!task) throw new WorkspaceError('unreadable');
+    const document = await task.promise;
+    const page = await document.getPage(index + 1);
+    signal.throwIfAborted();
+    const { items } = await page.getTextContent();
+    signal.throwIfAborted();
+    return items.filter((item) => 'str' in item);
+  }
+
   async draw(id: string, index: number, rotation: number, canvas: HTMLCanvasElement, size: RasterSize, signal: AbortSignal, omitAnnotations = false) {
     const task = this.tasks.get(id);
     if (!task) throw new WorkspaceError('unreadable');

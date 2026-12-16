@@ -24,13 +24,15 @@ import { SignPanel } from './SignPanel';
 import type { SignRequest } from './pdf-sign-worker';
 import type { CompressionPreset } from './compression-options';
 import { exportPageImages, runExportWorker, type ImageFormat } from './image-export';
+import { exportPageText, type TextFormat } from './text-export';
 import { copy, localeFromPath, localePaths, type Copy, type ErrorCode, type Locale } from './locale';
 import { seoFor } from './seo';
 import { WorkspaceError } from './workspace-error';
 import { cleanupExpiredDrafts, LocalDraft, type DraftSource } from './local-draft';
 
 type Mode = 'workspace' | 'extract' | 'images';
-type ExportFormat = 'pdf' | 'zip' | ImageFormat;
+type ExportFormat = 'pdf' | 'zip' | ImageFormat | TextFormat;
+const TEXT_PREVIEW_LIMIT = 12_000;
 type Entry = DraftSource & { sessionOnly?: true };
 type PasswordPrompt = {
   id: string;
@@ -210,6 +212,7 @@ export function App() {
   const [fileHover, setFileHover] = useState(false);
   const [previewId, setPreviewId] = useState<string>();
   const [outputPreview, setOutputPreview] = useState<OutputPreview>();
+  const [textPreview, setTextPreview] = useState<Awaited<ReturnType<typeof exportPageText>>>();
   const [showHelp, setShowHelp] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
@@ -242,6 +245,8 @@ export function App() {
   const previewIndex = previewPage ? pages.indexOf(previewPage) : -1;
   const canExport = !busy && pages.length > 0 && (scope !== 'selected' || selectedPages.length > 0);
   const imageFormat = format === 'png' || format === 'jpg' ? format : undefined;
+  const textFormat = format === 'txt' || format === 'md' ? format : undefined;
+  const pdfFormat = format === 'pdf' || format === 'zip';
   const draftMessage = draftStatus ? text.draftStatus[draftStatus] : undefined;
 
   function resetWorkspace() {
@@ -258,6 +263,7 @@ export function App() {
     setSelected(new Set());
     setPreviewId(undefined);
     setOutputPreview(undefined);
+    setTextPreview(undefined);
     setBusy(undefined);
     setPasswordPrompt(undefined);
     setShowRedaction(false);
@@ -671,10 +677,10 @@ export function App() {
       const groups = exportPageGroups(pages, selectedPages, scope, ranges, format === 'zip');
       const ordered = groups.flat();
       const exportSources = [...new Set(ordered.map((page) => page.sourceId))].map((id) => sources.get(id)!);
-      const layoutError = exportSources.some((source) => source.kind !== 'pdf') ? imageLayoutError(imageLayout) : undefined;
+      const layoutError = !textFormat && exportSources.some((source) => source.kind !== 'pdf') ? imageLayoutError(imageLayout) : undefined;
       if (layoutError) throw new WorkspaceError(layoutError);
-      const numbers = !imageFormat && numbering.enabled ? numberOutputPages(ordered.length, numbering) : undefined;
-      const marked = !imageFormat && watermark.enabled ? watermarkPages(ordered.length, watermark, watermarkImage) : undefined;
+      const numbers = pdfFormat && numbering.enabled ? numberOutputPages(ordered.length, numbering) : undefined;
+      const marked = pdfFormat && watermark.enabled ? watermarkPages(ordered.length, watermark, watermarkImage) : undefined;
       return { groups, ordered, exportSources, numbers, marked };
     } catch (error) {
       const code = error instanceof WorkspaceError ? error.code : 'exportFailed';
@@ -743,7 +749,10 @@ export function App() {
     if (!prepared) return;
     const { groups, ordered, exportSources, numbers, marked } = prepared;
     const zip = format === 'zip';
-    const stem = customName === undefined ? name : filenameStem(imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name);
+    const nameWithoutExtension = textFormat ? name.replace(/\.(txt|md|markdown)$/i, '')
+      : imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name;
+    const stem = customName === undefined ? name : filenameStem(nameWithoutExtension);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const controller = new AbortController();
     const job: ActiveJob = { kind: 'export', cancel: () => controller.abort() };
     activeJob.current = job;
@@ -766,7 +775,17 @@ export function App() {
     try {
       let filename = `${stem}.${format}`;
       let blob: Blob;
-      if (imageFormat) {
+      let skipped = 0;
+      if (textFormat) {
+        const result = await exportPageText(ordered, sources, preview.current!, textFormat, controller.signal, progress);
+        if (activeJob.current !== job) return;
+        if (submitter instanceof HTMLButtonElement && submitter.value === 'preview-text') {
+          setTextPreview(result);
+          return;
+        }
+        skipped = result.skipped;
+        blob = new Blob([result.content], { type: textFormat === 'md' ? 'text/markdown;charset=utf-8' : 'text/plain;charset=utf-8' });
+      } else if (imageFormat) {
         const images = await exportPageImages(ordered, sources, preview.current!, {
           format: imageFormat, dpi: imageDpi, filename: stem, layout: imageLayout,
         }, controller.signal, progress);
@@ -791,7 +810,7 @@ export function App() {
       }
       if (activeJob.current !== job) return;
       finishDownload(blob, filename);
-      setFeedback({ message: (labels) => labels.success(blob.size) });
+      setFeedback({ message: (labels) => skipped ? `${labels.success(blob.size)} ${labels.textSkipped(skipped)}` : labels.success(blob.size) });
     } catch (error) {
       if (activeJob.current !== job) return;
       const code = error instanceof WorkspaceError ? error.code : 'exportFailed';
@@ -957,7 +976,7 @@ export function App() {
         <aside className="export-panel" aria-labelledby="export-title">
           <div className="export-heading">
             <span className="export-symbol"><Download size={20} /></span>
-            <div><h2 id="export-title">{imageFormat ? text.exportImagesTitle : text.exportTitle}</h2><p>{text.exportSubtitle}</p></div>
+            <div><h2 id="export-title">{textFormat ? text.exportTextTitle : imageFormat ? text.exportImagesTitle : text.exportTitle}</h2><p>{text.exportSubtitle}</p></div>
           </div>
           <form onSubmit={exportWorkspace} noValidate>
             <fieldset disabled={Boolean(busy)}>
@@ -987,6 +1006,8 @@ export function App() {
                     <option value="zip">{scope === 'ranges' ? text.zipGroups : text.zipPages}</option>
                     <option value="png">PNG</option>
                     <option value="jpg">JPG</option>
+                    <option value="txt">{text.plainTextFormat}</option>
+                    <option value="md">Markdown (.md)</option>
                   </select>
                   <ChevronDown size={16} />
                 </span>
@@ -1000,9 +1021,9 @@ export function App() {
                 </span>
                 <small>{text.multipleImagesZip}</small>
               </label>}
-              {hasImages && <ImageExportSettings text={text} layout={imageLayout} quality={imageQuality}
-                showQuality={!imageFormat} onLayoutChange={setImageLayout} onQualityChange={setImageQuality} />}
-              {!imageFormat && pages.length > 0 && <>
+              {hasImages && !textFormat && <ImageExportSettings text={text} layout={imageLayout} quality={imageQuality}
+                showQuality={pdfFormat} onLayoutChange={setImageLayout} onQualityChange={setImageQuality} />}
+              {pdfFormat && pages.length > 0 && <>
                 <PageNumberSettings text={text} options={numbering} onChange={setNumbering} />
                 <WatermarkSettings text={text} options={watermark} imageName={watermarkImage?.file.name} onChange={setWatermark}
                   onImage={(file) => void chooseWatermarkImage(file)} onRemoveImage={() => setWatermarkImage(undefined)} />
@@ -1012,9 +1033,11 @@ export function App() {
                 </button>}
               </>}
             </fieldset>
-            {hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
-            {hasUnlockedPdf && <p className="export-notice">{text.unlockedExportNotice}</p>}
-            <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {imageFormat ? text.downloadImages : format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
+            {!textFormat && hasInteractiveContent && <p className="export-notice">{text.interactiveNotice}</p>}
+            {!textFormat && hasUnlockedPdf && <p className="export-notice">{text.unlockedExportNotice}</p>}
+            {textFormat && <p className="export-notice">{text.textExportHint}</p>}
+            <button className="button primary download-button" type="submit" disabled={!canExport}><Download size={18} /> {textFormat ? text.downloadText : imageFormat ? text.downloadImages : format === 'zip' ? text.downloadZip : text.downloadPdf}</button>
+            {textFormat && <button className="button secondary download-button" type="submit" value="preview-text" disabled={!canExport}>{text.previewText}</button>}
             {busy && activeJob.current?.kind !== 'compress' && activeJob.current?.kind !== 'sign' && <p className="export-progress" role="status">{busy.message(text)}</p>}
             {busy && activeJob.current?.kind === 'export' && (
               <button className="text-button cancel-export" type="button" onClick={cancelExport}>{text.cancelExport}</button>
@@ -1096,6 +1119,11 @@ export function App() {
           <button type="button" className="button secondary" disabled={previewIndex === 0} onClick={() => setPreviewId(pages[previewIndex - 1].id)}><ArrowUp size={16} /> {text.previousPage}</button>
           <button type="button" className="button secondary" disabled={previewIndex === pages.length - 1} onClick={() => setPreviewId(pages[previewIndex + 1].id)}>{text.nextPage} <ArrowDown size={16} /></button>
         </div>
+      </Dialog>}
+      {textPreview && <Dialog closeLabel={text.close} title={text.previewText} close={() => setTextPreview(undefined)}>
+        {textPreview.skipped > 0 && <p>{text.textSkipped(textPreview.skipped)}</p>}
+        {textPreview.content.length > TEXT_PREVIEW_LIMIT && <p>{text.textPreviewTruncated}</p>}
+        <pre className="text-export-preview" tabIndex={0}>{textPreview.content.slice(0, TEXT_PREVIEW_LIMIT)}</pre>
       </Dialog>}
       {outputPreview && <Dialog closeLabel={text.close} title={text.numberPreviewTitle(outputPreview.index + 1, outputPreview.pages.length)}
         close={() => setOutputPreview(undefined)}>
