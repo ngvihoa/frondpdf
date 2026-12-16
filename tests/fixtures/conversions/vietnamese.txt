@@ -1,0 +1,5 @@
+Hồ sơ mẫu
+
+Tiếng Việt có dấu: Nguyễn Ánh, Đà Nẵng, cà phê.
+Dòng hai	Có tab
+Dòng ba giữ nguyên dấu tiếng Việt.

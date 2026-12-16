@@ -18,6 +18,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 - **Split or extract pages.** Export every page, a selection, or a range such as `1–3, 7`. Download one PDF or a ZIP containing separate PDFs.
 - **Make PDFs from images.** Set the paper size, orientation, margins, and placement. Choose full resolution or compress your image pages, then check the download size.
 - **Export pages as images.** Choose PNG or JPG and a resolution. Download one page as an image or multiple pages as a ZIP in workspace order.
+- **Extract text from PDFs.** Preview and download selected pages as UTF-8 TXT or Markdown. Scanned pages without a text layer require OCR.
 - **Number PDF pages.** Choose a position, starting number, and output page range. Preview the placement before downloading.
 - **Watermark PDF pages.** Preview a text or PNG/JPG watermark with your chosen placement, opacity, and output page range.
 - **Compress an existing scan.** Choose a preset for supported embedded images and compare the actual file sizes. Page size, text, and vector content are retained.
@@ -26,7 +27,7 @@ Combine documents and scans, extract the pages you need, or turn JPG and PNG ima
 
 1. **Add files** from your device or drag them into the workspace.
 2. **Arrange your pages** and preview the result.
-3. **Download** your PDF or ZIP.
+3. **Choose a format** and download the result.
 
 FrondPDF opens in English. Switch to [Tiếng Việt](https://frondpdf.vercel.app/vi/) in the header without losing your work. The app supports up to 60 MB per source file, 30 MB per password-protected PDF, 150 MB per session, 600 pages in the workspace, and 32 megapixels per image. Exporting can affect bookmarks, interactive forms, and digital signatures.
 
@@ -36,7 +37,7 @@ Once the app has loaded, you can disconnect from the network and still import, e
 
 ## Credits
 
-- **PDF previews** by Mozilla’s [PDF.js](https://mozilla.github.io/pdf.js/).
+- **PDF previews and text extraction** by Mozilla’s [PDF.js](https://mozilla.github.io/pdf.js/).
 - **PDF export and ZIP packaging** use [pdf-lib](https://pdf-lib.js.org/) and [fflate](https://github.com/101arrowz/fflate).
 - **Interface** built with [React](https://react.dev/) and [Lucide](https://lucide.dev/) icons, including icons derived from [Feather](https://feathericons.com/).
 
