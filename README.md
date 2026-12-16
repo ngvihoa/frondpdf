@@ -8,6 +8,8 @@ Combine documents and scans, extract the pages you need, or turn images into a P
 
 **[Open FrondPDF](https://frondpdf.vercel.app)**
 
+[Split PDF](https://frondpdf.vercel.app/split-pdf/) · [Images to PDF](https://frondpdf.vercel.app/images-to-pdf/) · [PDF to Text](https://frondpdf.vercel.app/pdf-to-text/) · [PDF to Images](https://frondpdf.vercel.app/pdf-to-images/)
+
 ## What you can do
 
 - **Combine documents and images.** Drop in PDFs, JPGs, PNGs, or still WebP and AVIF images and assemble them in any order.

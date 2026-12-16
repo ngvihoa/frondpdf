@@ -7,7 +7,7 @@ export default defineConfig({
     channel: process.env.PDF_TOOL_BROWSER_CHANNEL,
   },
   webServer: {
-    command: 'npm run build && npm run preview -- --host 127.0.0.1 --port 4185 --strictPort',
+    command: 'npm run build && npm run preview',
     url: 'http://127.0.0.1:4185',
   },
 });

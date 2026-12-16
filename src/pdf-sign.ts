@@ -1,11 +1,12 @@
-import SignWorker from './pdf-sign-worker?worker&inline';
+import signSource from './generated/sign-worker.js';
+import { inlineWorker } from './inline-worker';
 import type { SignRequest, SignResponse } from './pdf-sign-worker';
 import { WorkspaceError } from './workspace-error';
 
 export function signPdf(request: SignRequest, signal: AbortSignal): Promise<Blob> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const worker = new SignWorker();
+    const worker = inlineWorker(signSource);
     function cleanup() {
       signal.removeEventListener('abort', abort);
       worker.terminate();

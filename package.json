@@ -4,12 +4,14 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "tsc && vite build",
-    "preview": "vite preview",
+    "dev": "node build/browser-assets.mjs && next dev",
+    "build": "node build/browser-assets.mjs && next build && node build/finalize-export.mjs",
+    "preview": "node build/preview.mjs",
     "test": "playwright test"
   },
-  "engines": { "node": "24.x" },
+  "engines": {
+    "node": "24.x"
+  },
   "description": "FrondPDF, a browser-only PDF workspace",
   "dependencies": {
     "@arshad-shah/qpdf-wasm": "0.1.0",
@@ -21,6 +23,7 @@
     "buffer": "6.0.3",
     "fflate": "0.8.4",
     "lucide-react": "1.91.0",
+    "next": "16.5.2",
     "node-forge": "1.4.5",
     "pdf-lib": "1.17.1",
     "pdfjs-dist": "6.5.438",
@@ -32,7 +35,7 @@
     "@types/node": "26.6.12",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "typescript": "7.0.2",
-    "vite": "8.4.2"
+    "esbuild": "0.28.2",
+    "typescript": "7.0.2"
   }
 }

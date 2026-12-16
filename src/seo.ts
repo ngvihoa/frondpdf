@@ -1,11 +1,7 @@
-import { localePaths, type Locale } from './locale.ts';
+import type { Locale } from './locale';
+import { toolMetadata, toolPath, type Mode } from './routes';
 
 export const origin = 'https://frondpdf.vercel.app';
-export const languageAlternates = [
-  ['en', origin + localePaths.en],
-  ['vi', origin + localePaths.vi],
-  ['x-default', origin + localePaths.en],
-] as const;
 
 const metadata = {
   en: {
@@ -20,10 +16,15 @@ const metadata = {
   },
 };
 
-export function seoFor(locale: Locale) {
-  const { title, description, socialLocale } = metadata[locale];
+export function seoFor(locale: Locale, mode: Mode) {
+  const profile = metadata[locale];
+  const [, , heading, lead] = toolMetadata(locale, mode);
+  const title = mode === 'workspace' ? profile.title : `${heading} | FrondPDF`;
+  const description = mode === 'workspace' ? profile.description : lead;
+  const { socialLocale } = profile;
   const alternateSocialLocale = metadata[locale === 'en' ? 'vi' : 'en'].socialLocale;
-  const url = origin + localePaths[locale];
+  const url = origin + toolPath(locale, mode);
+  const alternates = { en: origin + toolPath('en', mode), vi: origin + toolPath('vi', mode), 'x-default': origin + toolPath('en', mode) };
   const image = origin + '/social-card.png';
   const meta = [
     ['name="description"', description],
@@ -49,5 +50,5 @@ export function seoFor(locale: Locale) {
     isAccessibleForFree: true,
     offers: { '@type': 'Offer', price: 0, priceCurrency: 'USD' },
   };
-  return { title, url, image, meta, schema };
+  return { title, description, url, alternates, image, socialLocale, alternateSocialLocale, meta, schema };
 }

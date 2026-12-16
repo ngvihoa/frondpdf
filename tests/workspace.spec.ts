@@ -158,7 +158,7 @@ test('previews and exports UTF-8 TXT and Markdown from PDF pages offline', async
   expect(markdown).not.toContain('LEFT-1');
   await ranges.fill('4');
   await page.getByRole('button', { name: 'Preview text' }).click();
-  await expect(page.getByRole('alert')).toContainText('Scans and images require OCR.');
+  await expect(page.locator('.workspace').getByRole('alert')).toContainText('Scans and images require OCR.');
   expect(requests).toEqual([]);
 });
 
@@ -243,12 +243,12 @@ test('converts still WebP and AVIF to PDF and exports WebP pages offline', async
     };
   });
   await page.getByRole('button', { name: 'Download images' }).click();
-  await expect(page.getByRole('alert')).toContainText('Your browser could not create a WebP image.');
+  await expect(page.locator('.workspace').getByRole('alert')).toContainText('Your browser could not create a WebP image.');
 
   for (const format of ['webp', 'avif']) {
     const name = `animated.${format}`;
     await input.setInputFiles({ name, mimeType: `image/${format}`, buffer: await fixture(name) });
-    await expect(page.getByRole('alert')).toContainText(`${name} — Animated WebP and AVIF files are unsupported.`);
+    await expect(page.locator('.workspace').getByRole('alert')).toContainText(`${name} — Animated WebP and AVIF files are unsupported.`);
   }
   await expect(page.locator('.page-card')).toHaveCount(5);
   expect(requests).toEqual([]);
@@ -688,7 +688,7 @@ test('previews text and image watermarks and exports only the requested pages of
   await page.getByRole('button', { name: 'Rotate page 1' }).click();
   await page.getByRole('checkbox', { name: 'Add watermark' }).check();
   await page.getByRole('button', { name: 'Preview watermark' }).click();
-  await expect(page.getByRole('alert')).toContainText('Enter text for the watermark');
+  await expect(page.locator('.workspace').getByRole('alert')).toContainText('Enter text for the watermark');
   await page.getByRole('textbox', { name: 'Watermark text' }).fill('Bản nháp');
   const pages = page.getByRole('textbox', { name: /^Output pages to watermark/ });
   await pages.fill('2');
@@ -1018,7 +1018,7 @@ test('reorders by drag and exports selected pages and named ZIP groups', async (
     { name: 'fixture.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() },
     { name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('invalid image') },
   ]);
-  await expect(page.getByRole('alert')).toContainText('bad.png');
+  await expect(page.locator('.workspace').getByRole('alert')).toContainText('bad.png');
   await expect(page.locator('.page-card')).toHaveCount(2);
   const handle = (await page.getByRole('button', { name: 'Reorder page 2' }).boundingBox())!;
   const firstCard = page.locator('.page-card').first();
@@ -1032,7 +1032,7 @@ test('reorders by drag and exports selected pages and named ZIP groups', async (
   await page.mouse.up();
   await expect(page.locator('.page-drag-overlay')).toHaveCount(0);
   await page.getByRole('checkbox', { name: 'Select page 1', exact: true }).check();
-  await page.getByRole('button', { name: /Split & extract/ }).click();
+  await page.getByRole('link', { name: /Split & extract/ }).click();
   let download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Download PDF' }).click();
   const selected = await PDFDocument.load(await downloadedBytes(await download));
@@ -1042,7 +1042,7 @@ test('reorders by drag and exports selected pages and named ZIP groups', async (
   await page.getByLabel('Pages to export').selectOption('ranges');
   await page.getByRole('textbox', { name: /^Page ranges/ }).fill('9');
   await page.getByRole('button', { name: 'Download PDF' }).click();
-  await expect(page.getByRole('alert')).toContainText('Use page numbers from 1 to 2');
+  await expect(page.locator('.workspace').getByRole('alert')).toContainText('Use page numbers from 1 to 2');
   await page.getByLabel('Format').selectOption('zip');
   await page.getByLabel('Page groups').fill('1–2; 2');
   await page.getByRole('textbox', { name: 'File name' }).fill('tach-trang');
@@ -1070,7 +1070,7 @@ test('reorders by keyboard, supports Escape and Undo, and honors reduced motion'
   const captions = page.locator('.page-grid .page-caption');
   await expect(captions).toHaveText(['a.pdf', 'a.pdf', 'b.pdf', 'b.pdf']);
   const handle = page.getByRole('button', { name: 'Đổi vị trí trang 3' });
-  const announcement = page.locator('[aria-live="assertive"]');
+  const announcement = page.locator('[role="status"][aria-live="assertive"]');
   await handle.focus();
   await page.keyboard.press('Space');
   await expect(page.locator('.page-drag-overlay')).toBeVisible();
@@ -1120,7 +1120,7 @@ test.describe('touch page reordering', () => {
       await moveTouch(x, y + 10);
       await expect(page.locator('.page-drag-overlay')).toBeVisible();
     };
-    const announcement = page.locator('[aria-live="assertive"]');
+    const announcement = page.locator('[role="status"][aria-live="assertive"]');
 
     await startTouch();
     await moveTouch(destination.x + destination.width / 2, destination.y + destination.height / 2);
@@ -1142,7 +1142,7 @@ test.describe('touch page reordering', () => {
 test('converts an image to A4 at mobile width', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/', { waitUntil: 'networkidle' });
-  await page.getByRole('button', { name: /Images to PDF/ }).click();
+  await page.getByRole('link', { name: /Images to PDF/ }).click();
   await expect(page.getByRole('heading', { name: 'Convert images to PDF' })).toBeVisible();
   const jpeg = await page.evaluate(() => {
     const canvas = document.createElement('canvas');
@@ -1240,7 +1240,7 @@ test('compresses image pages offline while preserving custom layout and source P
   await page.getByLabel('Orientation').selectOption('landscape');
   await page.getByLabel('Margins (mm)').fill('50');
   await page.getByRole('button', { name: 'Download PDF' }).click();
-  await expect(page.getByRole('alert')).toContainText('leave space for an image');
+  await expect(page.locator('.workspace').getByRole('alert')).toContainText('leave space for an image');
   await page.getByLabel('Margins (mm)').fill('10');
   await page.getByLabel('Image placement').selectOption('cover');
 
@@ -1408,7 +1408,7 @@ test('switches languages offline without losing work or leaving stale messages',
     { name: 'fixture.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() },
     { name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('invalid image') },
   ]);
-  await expect(page.getByRole('alert')).toContainText('Choose a PDF, JPG, PNG, WebP, or AVIF file.');
+  await expect(page.locator('.workspace').getByRole('alert')).toContainText('Choose a PDF, JPG, PNG, WebP, or AVIF file.');
   await expect(page.locator('.page-card')).toHaveCount(2);
 
   await page.getByRole('link', { name: 'Tiếng Việt' }).click();
@@ -1416,7 +1416,7 @@ test('switches languages offline without losing work or leaving stale messages',
   await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://frondpdf.vercel.app/vi/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gộp, tách và sắp xếp PDF');
-  await expect(page.getByRole('alert')).toContainText('Chọn tệp PDF, JPG, PNG, WebP hoặc AVIF.');
+  await expect(page.locator('.workspace').getByRole('alert')).toContainText('Chọn tệp PDF, JPG, PNG, WebP hoặc AVIF.');
   await expect(page.locator('.page-card')).toHaveCount(2);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Tải PDF' }).click();
@@ -1428,26 +1428,83 @@ test('switches languages offline without losing work or leaving stale messages',
   await expect(page.locator('.feedback').getByText(/Your file is ready\./)).toBeVisible();
 });
 
-test('ships indexable localized HTML and discovery files', async ({ request }) => {
-  for (const [path, language, heading] of [
-    ['/', 'en', 'Merge, split, and organize PDFs'],
-    ['/vi/', 'vi', 'Gộp, tách và sắp xếp PDF'],
-  ]) {
+test('opens tool routes offline and keeps the image and PDF workspaces independent', async ({ context, page }) => {
+  await page.goto('/organize-pdf/', { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  const pdf = { name: 'document.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() };
+  const input = page.locator('input[type=file][multiple]');
+  const cards = page.locator('.page-card');
+  await expect(input).toHaveAttribute('accept', /application\/pdf/);
+  await input.setInputFiles(pdf);
+  await expect(cards).toHaveCount(2);
+
+  await page.getByRole('link', { name: /^Images to PDF/ }).click();
+  await expect(page).toHaveURL(/\/images-to-pdf\/$/);
+  await expect(cards).toHaveCount(0);
+  await expect(input).not.toHaveAttribute('accept', /application\/pdf/);
+  await input.setInputFiles(pdf);
+  await expect(page.locator('.feedback[role="alert"]')).toContainText('Choose a JPG, PNG, WebP, or AVIF image.');
+  await input.setInputFiles({
+    name: 'transparent.webp', mimeType: 'image/webp',
+    buffer: await readFile(new URL('./fixtures/conversions/transparent.webp', import.meta.url)),
+  });
+  await expect(cards).toHaveCount(1);
+  await expect(page.locator('.feedback[role="alert"]')).toHaveCount(0);
+  await expect(page.getByLabel('File name')).toHaveValue('transparent');
+
+  await page.getByRole('link', { name: 'Tiếng Việt' }).click();
+  await expect(page).toHaveURL(/\/vi\/images-to-pdf\/$/);
+  await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://frondpdf.vercel.app/vi/images-to-pdf/');
+  await expect(cards).toHaveCount(1);
+  await page.goBack();
+  await expect(page).toHaveURL(/\/images-to-pdf\/$/);
+  await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+  await page.goBack();
+  await expect(page).toHaveURL(/\/organize-pdf\/$/);
+  await expect(cards).toHaveCount(2);
+  await expect(page.getByLabel('File name')).toHaveValue('document');
+  await page.getByRole('link', { name: /^PDF to text/ }).click();
+  await expect(page).toHaveURL(/\/pdf-to-text\/$/);
+  await expect(page.getByLabel('Format')).toHaveValue('txt');
+  await expect(cards).toHaveCount(2);
+  expect(requests).toEqual([]);
+});
+
+test('ships localized HTML and discovery files for every tool route', async ({ request }) => {
+  const routes = [
+    ['/', 'Merge, split, and organize PDFs', 'Gộp, tách và sắp xếp PDF'],
+    ['/split-pdf/', 'Split &amp; extract PDF pages', 'Tách và trích trang PDF'],
+    ['/images-to-pdf/', 'Convert images to PDF', 'Chuyển ảnh thành PDF'],
+    ['/pdf-to-text/', 'Convert PDF to TXT or Markdown', 'Chuyển PDF thành TXT hoặc Markdown'],
+    ['/pdf-to-images/', 'Convert PDF pages to images', 'Chuyển trang PDF thành ảnh'],
+  ];
+  for (const [path, language, heading] of routes.flatMap(([route, en, vi]) => [
+    [route, 'en', en], [`/vi${route}`, 'vi', vi],
+  ])) {
     const response = await request.get(path);
     expect(response.ok()).toBeTruthy();
     const html = await response.text();
     expect(html).toContain(`<html lang="${language}">`);
-    expect(html).toContain(`<h1>${heading}</h1>`);
+    expect(html).toContain(`<h1 id="workspace-title">${heading}</h1>`);
     expect(html).toContain(`rel="canonical" href="https://frondpdf.vercel.app${path}"`);
-    expect(html).toContain('hreflang="en" href="https://frondpdf.vercel.app/"');
-    expect(html).toContain('hreflang="vi" href="https://frondpdf.vercel.app/vi/"');
-    expect(html).toContain('hreflang="x-default" href="https://frondpdf.vercel.app/"');
+    const enPath = language === 'vi' ? path.slice(3) : path;
+    expect(html).toMatch(new RegExp(`href[Ll]ang="en" href="https://frondpdf.vercel.app${enPath}"`));
+    expect(html).toMatch(new RegExp(`href[Ll]ang="vi" href="https://frondpdf.vercel.app/vi${enPath}"`));
+    expect(html).toMatch(new RegExp(`href[Ll]ang="x-default" href="https://frondpdf.vercel.app${enPath}"`));
     expect(html).toContain('"@type":"WebApplication"');
     expect(html).toContain('https://frondpdf.vercel.app/social-card.png');
+    expect(html).toContain(`href="${language === 'vi' ? '/vi' : ''}/images-to-pdf/"`);
   }
   expect(await (await request.get('/robots.txt')).text()).toContain('Sitemap: https://frondpdf.vercel.app/sitemap.xml');
   const sitemap = await (await request.get('/sitemap.xml')).text();
-  expect(sitemap).toContain('<loc>https://frondpdf.vercel.app/</loc>');
-  expect(sitemap).toContain('<loc>https://frondpdf.vercel.app/vi/</loc>');
+  for (const [route] of routes) {
+    expect(sitemap).toContain(`<loc>https://frondpdf.vercel.app${route}</loc>`);
+    expect(sitemap).toContain(`<loc>https://frondpdf.vercel.app/vi${route}</loc>`);
+  }
+  expect((await request.get('/unknown-tool/')).status()).toBe(404);
   expect((await request.get('/social-card.png')).headers()['content-type']).toContain('image/png');
 });
