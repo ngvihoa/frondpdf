@@ -1,6 +1,6 @@
 import { WorkspaceError } from './workspace-error';
 
-export type FileKind = 'pdf' | 'jpeg' | 'png';
+export type FileKind = 'pdf' | 'jpeg' | 'png' | 'webp' | 'avif';
 
 export interface SourceFile {
   id: string;
@@ -15,9 +15,20 @@ export interface PageRef {
   rotation: number;
 }
 
-export function fileKind(bytes: Uint8Array): FileKind | undefined {
+export function fileKind(bytes: Uint8Array): FileKind | 'animated-image' | undefined {
   if (bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return 'jpeg';
   if ([137, 80, 78, 71, 13, 10, 26, 10].every((byte, i) => bytes[i] === byte)) return 'png';
+  const tag = (offset: number) => String.fromCharCode(...bytes.subarray(offset, offset + 4));
+  if (tag(0) === 'RIFF' && tag(8) === 'WEBP') {
+    return tag(12) === 'VP8X' && (bytes[20] & 0x02) !== 0 ? 'animated-image' : 'webp';
+  }
+  if (bytes.length >= 16 && tag(4) === 'ftyp') {
+    const boxSize = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength).getUint32(0);
+    const brands = [tag(8)];
+    for (let offset = 16; offset + 4 <= Math.min(boxSize, bytes.length); offset += 4) brands.push(tag(offset));
+    if (brands.includes('avis')) return 'animated-image';
+    if (brands.includes('avif')) return 'avif';
+  }
   if (new TextDecoder().decode(bytes).includes('%PDF-')) return 'pdf';
 }
 

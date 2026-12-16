@@ -33,6 +33,7 @@ import { cleanupExpiredDrafts, LocalDraft, type DraftSource } from './local-draf
 type Mode = 'workspace' | 'extract' | 'images';
 type ExportFormat = 'pdf' | 'zip' | ImageFormat | TextFormat;
 const TEXT_PREVIEW_LIMIT = 12_000;
+const IMAGE_ACCEPT = '.jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif';
 type Entry = DraftSource & { sessionOnly?: true };
 type PasswordPrompt = {
   id: string;
@@ -232,7 +233,7 @@ export function App() {
   const fileDragDepth = useRef(0);
   const { pages, past, future } = history;
   const firstSource = sources.values().next().value;
-  const name = customName ?? filenameStem(firstSource?.file.name.replace(/\.(?:jpe?g|png)$/i, '') ?? '');
+  const name = customName ?? filenameStem(firstSource?.file.name.replace(/\.(?:jpe?g|png|webp|avif)$/i, '') ?? '');
   const selectedPages = pages.filter((page) => selected.has(page.id));
   const currentSources = new Set(pages.map((page) => page.sourceId));
   const pdfSources = [...currentSources].map((id) => sources.get(id)!).filter((source) => source.kind === 'pdf');
@@ -244,7 +245,7 @@ export function App() {
   const previewPage = pages.find((page) => page.id === previewId);
   const previewIndex = previewPage ? pages.indexOf(previewPage) : -1;
   const canExport = !busy && pages.length > 0 && (scope !== 'selected' || selectedPages.length > 0);
-  const imageFormat = format === 'png' || format === 'jpg' ? format : undefined;
+  const imageFormat = format === 'png' || format === 'jpg' || format === 'webp' ? format : undefined;
   const textFormat = format === 'txt' || format === 'md' ? format : undefined;
   const pdfFormat = format === 'pdf' || format === 'zip';
   const draftMessage = draftStatus ? text.draftStatus[draftStatus] : undefined;
@@ -330,7 +331,7 @@ export function App() {
         setImageDpi(workspace.imageDpi ?? DEFAULT_IMAGE_DPI);
         setNumbering(workspace.numbering ?? defaultNumbering);
         setWatermark(workspace.watermark ?? defaultWatermark);
-        if (savedWatermark && savedWatermark.kind !== 'pdf') {
+        if (savedWatermark?.kind === 'jpeg' || savedWatermark?.kind === 'png') {
           setWatermarkImage({ ...savedWatermark, kind: savedWatermark.kind });
         }
         setCustomName(workspace.name);
@@ -482,6 +483,7 @@ export function App() {
         if (usedBytes + file.size > SESSION_LIMIT) throw new WorkspaceError('sessionLimit');
         const kind = fileKind(new Uint8Array(await file.slice(0, 1024).arrayBuffer()));
         if (activeJob.current !== job) return;
+        if (kind === 'animated-image') throw new WorkspaceError('animatedImage');
         if (!kind || (mode === 'images' && kind === 'pdf')) {
           throw new WorkspaceError(mode === 'images' ? 'imagesOnly' : 'invalidFile');
         }
@@ -517,7 +519,10 @@ export function App() {
             ({ count, hasInteractiveContent } = await renderer.open(id, unlocked));
           }
         } else {
-          const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+          const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' }).catch((error) => {
+            if (kind === 'webp' || kind === 'avif') throw new WorkspaceError('modernImageDecoding');
+            throw error;
+          });
           const pixels = bitmap.width * bitmap.height;
           bitmap.close();
           if (pixels > 32_000_000) throw new WorkspaceError('imageLimit');
@@ -750,7 +755,7 @@ export function App() {
     const { groups, ordered, exportSources, numbers, marked } = prepared;
     const zip = format === 'zip';
     const nameWithoutExtension = textFormat ? name.replace(/\.(txt|md|markdown)$/i, '')
-      : imageFormat ? name.replace(/\.(png|jpe?g)$/i, '') : name;
+      : imageFormat ? name.replace(/\.(png|jpe?g|webp)$/i, '') : name;
     const stem = customName === undefined ? name : filenameStem(nameWithoutExtension);
     const submitter = (event.nativeEvent as SubmitEvent).submitter;
     const controller = new AbortController();
@@ -909,7 +914,7 @@ export function App() {
             multiple
             hidden
             disabled={!toolsReady}
-            accept={mode === 'images' ? '.jpg,.jpeg,.png,image/jpeg,image/png' : '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'}
+            accept={mode === 'images' ? IMAGE_ACCEPT : `.pdf,application/pdf,${IMAGE_ACCEPT}`}
             onChange={(event) => {
               const files = [...(event.currentTarget.files ?? [])];
               event.currentTarget.value = '';
@@ -1006,6 +1011,7 @@ export function App() {
                     <option value="zip">{scope === 'ranges' ? text.zipGroups : text.zipPages}</option>
                     <option value="png">PNG</option>
                     <option value="jpg">JPG</option>
+                    <option value="webp">WebP</option>
                     <option value="txt">{text.plainTextFormat}</option>
                     <option value="md">Markdown (.md)</option>
                   </select>

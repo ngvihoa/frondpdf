@@ -68,6 +68,98 @@ test('previews and exports UTF-8 TXT and Markdown from PDF pages offline', async
   expect(requests).toEqual([]);
 });
 
+test('converts still WebP and AVIF to PDF and exports WebP pages offline', async ({ context, page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const requests: string[] = [];
+  context.on('request', (request) => {
+    if (/^https?:/.test(request.url())) requests.push(request.url());
+  });
+  await context.setOffline(true);
+  const fixture = (name: string) => readFile(new URL(`./fixtures/conversions/${name}`, import.meta.url));
+  const webp = await fixture('transparent.webp');
+  const avif = await fixture('landscape.avif');
+  const input = page.locator('input[type=file][multiple]');
+  await input.setInputFiles([
+    { name: 'transparent.webp', mimeType: 'image/webp', buffer: webp },
+    { name: 'landscape.avif', mimeType: 'image/avif', buffer: avif },
+  ]);
+  await page.getByRole('button', { name: 'Rotate page 2' }).click();
+  await page.getByRole('button', { name: 'Move page 2 earlier' }).click();
+  await page.getByLabel('Image quality').selectOption('balanced');
+
+  async function download(label: string, filename: string) {
+    const pending = page.waitForEvent('download');
+    await page.getByRole('button', { name: label }).click();
+    const file = await pending;
+    expect(file.suggestedFilename()).toBe(filename);
+    return downloadedBytes(file);
+  }
+
+  const output = await PDFDocument.load(await download('Download PDF', 'transparent.pdf'));
+  expect(output.getPages().map((item) => item.getSize())).toEqual([
+    { width: 225, height: 360 }, { width: 135, height: 90 },
+  ]);
+  const images = output.getPage(1).node.Resources()!.lookup(PDFName.of('XObject'), PDFDict);
+  const image = images.lookup(images.keys()[0], PDFRawStream);
+  const mask = image.dict.lookup(PDFName.of('SMask'), PDFRawStream);
+  const alpha = decodePDFRawStream(mask).decode();
+  expect(alpha).toContain(0);
+  expect(alpha).toContain(160);
+  expect(alpha).toContain(255);
+
+  await page.getByLabel('Image page size').selectOption('a4');
+  await page.getByLabel('Orientation').selectOption('landscape');
+  const a4 = await PDFDocument.load(await download('Download PDF', 'transparent.pdf'));
+  for (const sheet of a4.getPages()) {
+    expect(sheet.getWidth()).toBeCloseTo(841.89, 2);
+    expect(sheet.getHeight()).toBeCloseTo(595.28, 2);
+  }
+
+  await page.getByLabel('Image page size').selectOption('original');
+  await page.getByLabel('Format').selectOption('webp');
+  await page.getByLabel('Image resolution').selectOption('72');
+  await page.getByRole('checkbox', { name: 'Select page 1', exact: true }).check();
+  await page.getByLabel('Pages to export').selectOption('selected');
+  const single = await download('Download images', 'transparent.webp');
+  expect(single.toString('ascii', 0, 4)).toBe('RIFF');
+  expect(single.toString('ascii', 8, 12)).toBe('WEBP');
+
+  await page.getByLabel('Pages to export').selectOption('all');
+  const entries = unzipSync(await download('Download images', 'transparent.zip'));
+  expect(Object.keys(entries)).toEqual(['transparent-001.webp', 'transparent-002.webp']);
+  expect(Buffer.from(entries['transparent-001.webp'])).toEqual(single);
+  const sizes = await page.evaluate(async (images) => Promise.all(images.map(async (bytes) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(bytes)], { type: 'image/webp' }));
+    const size = [bitmap.width, bitmap.height];
+    bitmap.close();
+    return size;
+  })), Object.values(entries).map((bytes) => [...bytes]));
+  expect(sizes).toEqual([[225, 360], [135, 90]]);
+
+  await input.setInputFiles({ name: 'text-layout.pdf', mimeType: 'application/pdf', buffer: await fixture('text-layout.pdf') });
+  await page.getByLabel('Pages to export').selectOption('ranges');
+  await page.getByRole('textbox', { name: /^Page ranges/ }).fill('5');
+  const pdfPage = await download('Download images', 'transparent.webp');
+  expect(pdfPage.toString('ascii', 8, 12)).toBe('WEBP');
+
+  await page.evaluate(() => {
+    const encode = HTMLCanvasElement.prototype.toBlob;
+    HTMLCanvasElement.prototype.toBlob = function (callback, type, quality) {
+      encode.call(this, callback, type === 'image/webp' ? 'image/png' : type, quality);
+    };
+  });
+  await page.getByRole('button', { name: 'Download images' }).click();
+  await expect(page.getByRole('alert')).toContainText('Your browser could not create a WebP image.');
+
+  for (const format of ['webp', 'avif']) {
+    const name = `animated.${format}`;
+    await input.setInputFiles({ name, mimeType: `image/${format}`, buffer: await fixture(name) });
+    await expect(page.getByRole('alert')).toContainText(`${name} — Animated WebP and AVIF files are unsupported.`);
+  }
+  await expect(page.locator('.page-card')).toHaveCount(5);
+  expect(requests).toEqual([]);
+});
+
 test('permanently redacts selectable text and scan pixels from the synthetic fixture offline', async ({ page, context }, testInfo) => {
   const fixture = await readFile(new URL('./fixtures/redaction-synthetic.pdf', import.meta.url));
   const source = await PDFDocument.load(fixture);
@@ -1222,7 +1314,7 @@ test('switches languages offline without losing work or leaving stale messages',
     { name: 'fixture.pdf', mimeType: 'application/pdf', buffer: await pdfFixture() },
     { name: 'bad.png', mimeType: 'image/png', buffer: Buffer.from('invalid image') },
   ]);
-  await expect(page.getByRole('alert')).toContainText('Choose a PDF, JPG, or PNG file.');
+  await expect(page.getByRole('alert')).toContainText('Choose a PDF, JPG, PNG, WebP, or AVIF file.');
   await expect(page.locator('.page-card')).toHaveCount(2);
 
   await page.getByRole('link', { name: 'Tiếng Việt' }).click();
@@ -1230,7 +1322,7 @@ test('switches languages offline without losing work or leaving stale messages',
   await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
   await expect(page.locator('link[rel=canonical]')).toHaveAttribute('href', 'https://frondpdf.vercel.app/vi/');
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Gộp, tách và sắp xếp PDF');
-  await expect(page.getByRole('alert')).toContainText('Chọn tệp PDF, JPG hoặc PNG.');
+  await expect(page.getByRole('alert')).toContainText('Chọn tệp PDF, JPG, PNG, WebP hoặc AVIF.');
   await expect(page.locator('.page-card')).toHaveCount(2);
   const download = page.waitForEvent('download');
   await page.getByRole('button', { name: 'Tải PDF' }).click();

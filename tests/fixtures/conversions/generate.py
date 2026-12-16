@@ -91,6 +91,11 @@ def make_text_and_tables():
 def make_images(font_path):
     register_heif_opener()
     font = ImageFont.truetype(str(font_path), 30)
+    frames = [Image.new("RGB", (16, 16), color) for color in ("#163852", "#d27c40")]
+    for extension in ("webp", "avif"):
+        frames[0].save(
+            OUT / f"animated.{extension}", save_all=True, append_images=frames[1:], duration=120, loop=0
+        )
 
     def card(size, text, color):
         img = Image.new("RGB", size, color)
