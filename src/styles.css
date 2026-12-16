@@ -87,7 +87,9 @@ h1, h2, h3, p { margin: 0; }
 .nav-item small { margin-top: 3px; font-size: .75rem; line-height: 1.4; }
 .nav-item.active { color: var(--purple-dark); background: #eee8ff; border-color: #e7dfff; }
 .nav-item.active strong { color: var(--purple-dark); }
-.nav-item:not(:disabled):hover { background: #f1edfc; }
+.nav-item { text-decoration: none; }
+.nav-item:not([aria-disabled="true"]):hover { background: #f1edfc; }
+.nav-item[aria-disabled="true"] { cursor: default; opacity: .65; }
 .session-note {
   display: flex; align-items: flex-start; gap: 9px; padding: 13px 11px;
   margin-top: 27px; border-top: 1px solid var(--border); color: var(--purple-dark);

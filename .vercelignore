@@ -1,4 +1,7 @@
 dist/
+.next/
+out/
+src/generated/
 node_modules/
 playwright-report/
 test-results/

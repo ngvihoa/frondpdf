@@ -38,7 +38,9 @@ The app reads only files the user chooses and holds them in tab or worker memory
 
 Reloading or closing the tab discards the in-memory workspace by default. A download creates a copy on the device. Browser extensions and syncing of the user's download directory are governed by the user's device and browser settings.
 
-The workspace accepts PDFs and JPG/PNG images. It limits source files to 60 MB per file and 150 MB per session, caps the page list at 600, and accepts images of up to 32 megapixels. ZIP range exports accept up to 50 groups and 600 output pages across those groups, including repeated pages. These limits help manage browser memory.
+The PDF workspace accepts PDFs and still JPG, PNG, WebP, and AVIF images. Organize, Split, PDF to text, and PDF to images use that workspace to let users export the same document in different formats. Images to PDF has its own page list, edit history, and export name. Switching tools keeps both workspaces in memory in the current tab.
+
+The app limits source files to 60 MB per file and 150 MB per session, caps each page list at 600, and accepts images of up to 32 megapixels. ZIP range exports accept up to 50 groups and 600 output pages across those groups, including repeated pages. These limits help manage browser memory.
 
 ## Opening encrypted PDFs
 

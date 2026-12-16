@@ -1,5 +1,5 @@
 import createQpdf from '../node_modules/@arshad-shah/qpdf-wasm/dist/qpdf.js';
-import wasmAsset from '@arshad-shah/qpdf-wasm/qpdf.wasm?url&inline';
+import wasmBytes from '@arshad-shah/qpdf-wasm/qpdf.wasm';
 import type { ErrorCode } from './locale';
 
 export type PasswordRequest = { file: File; password: string };
@@ -13,9 +13,6 @@ self.onmessage = async ({ data }: MessageEvent<PasswordRequest>) => {
     self.postMessage(response, 'bytes' in response ? { transfer: [response.bytes] } : undefined);
   }
   try {
-    const encoded = atob(wasmAsset.slice(wasmAsset.indexOf(',') + 1));
-    const wasmBytes = new Uint8Array(encoded.length);
-    for (let index = 0; index < encoded.length; index++) wasmBytes[index] = encoded.charCodeAt(index);
     const wasm = await WebAssembly.compile(wasmBytes);
     const input = new Uint8Array(await data.file.arrayBuffer());
 

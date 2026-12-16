@@ -12,6 +12,7 @@
 | [SignPDF](https://github.com/vbuch/node-signpdf) and [Forge](https://github.com/digitalbazaar/forge) | PDF signature fields, PKCS#12 parsing, and detached CMS signing | MIT for SignPDF, BSD-3-Clause or GPL-2.0 for Forge |
 | [Buffer](https://github.com/feross/buffer) | Browser Buffer API for the PDF signer | MIT |
 | [React and React DOM](https://github.com/react/react) | User interface | MIT |
+| [Next.js](https://nextjs.org/) | Static tool pages, routing, and page metadata | MIT |
 | [Lucide](https://github.com/lucide-icons/lucide) | Interface icons | ISC, with MIT for icons derived from [Feather](https://github.com/feathericons/feather) by Cole Bemis and contributors |
 
 ## Visual and PDF assets
@@ -21,7 +22,7 @@
 
 ## Development tools
 
-[Vite](https://vite.dev/) (MIT) builds the app, [TypeScript](https://www.typescriptlang.org/) (Apache-2.0) checks types, and [Playwright](https://playwright.dev/) (Apache-2.0) runs browser tests. [Vercel](https://vercel.com/) hosts the production site.
+[esbuild](https://esbuild.github.io/) (MIT) bundles browser workers, [TypeScript](https://www.typescriptlang.org/) (Apache-2.0) checks types, and [Playwright](https://playwright.dev/) (Apache-2.0) runs browser tests. [Vercel](https://vercel.com/) hosts the production site.
 
 ## Distributed notices
 

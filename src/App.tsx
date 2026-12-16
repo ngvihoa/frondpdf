@@ -1,4 +1,6 @@
-import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type FormEvent, type ReactNode } from 'react';
+'use client';
+
+import { lazy, Suspense, useEffect, useRef, useState, type DragEvent, type FormEvent, type MouseEvent, type ReactNode } from 'react';
 import {
   ArrowDown, ArrowDownAZ, ArrowUp, Check, ChevronDown, CircleHelp,
   Download, File, FileImage, FileText, Layers3, LockKeyhole,
@@ -25,12 +27,12 @@ import type { SignRequest } from './pdf-sign-worker';
 import type { CompressionPreset } from './compression-options';
 import { exportPageImages, runExportWorker, type ImageFormat } from './image-export';
 import { exportPageText, type TextFormat } from './text-export';
-import { copy, localeFromPath, localePaths, type Copy, type ErrorCode, type Locale } from './locale';
+import { copy, type Copy, type ErrorCode, type Locale } from './locale';
+import { locales, routeFromPath, toolPath, type Mode } from './routes';
 import { seoFor } from './seo';
 import { WorkspaceError } from './workspace-error';
 import { cleanupExpiredDrafts, LocalDraft, type DraftSource } from './local-draft';
 
-type Mode = 'workspace' | 'extract' | 'images';
 type ExportFormat = 'pdf' | 'zip' | ImageFormat | TextFormat;
 const TEXT_PREVIEW_LIMIT = 12_000;
 const IMAGE_ACCEPT = '.jpg,.jpeg,.png,.webp,.avif,image/jpeg,image/png,image/webp,image/avif';
@@ -53,7 +55,9 @@ type OutputPreview = {
 };
 type DraftWorkspace = {
   history: History;
-  mode: Mode;
+  imageHistory?: History;
+  imageName?: string;
+  mode?: Mode;
   selected: string[];
   scope: ExportScope;
   ranges: string;
@@ -79,7 +83,13 @@ const options = [
   { id: 'workspace', icon: Layers3 },
   { id: 'extract', icon: Scissors },
   { id: 'images', icon: FileImage },
+  { id: 'text', icon: FileText },
+  { id: 'pageImages', icon: FileImage },
 ] as const;
+
+function defaultFormat(mode: Mode): ExportFormat {
+  return mode === 'text' ? 'txt' : mode === 'pageImages' ? 'png' : 'pdf';
+}
 
 function Dialog({ title, children, close, closeLabel }: { title: string; children: ReactNode; close: () => void; closeLabel: string }) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -187,24 +197,29 @@ function draftHistory(history: History, sessionOnly: ReadonlySet<string>): Histo
   return { pages, past: timeline(history.past.toReversed()).reverse(), future: timeline(history.future) };
 }
 
-export function App() {
-  const [locale, setLocale] = useState(() => localeFromPath(window.location.pathname));
+export function App({ initialLocale, initialMode }: { initialLocale: Locale; initialMode: Mode }) {
+  const [locale, setLocale] = useState(initialLocale);
   const text = copy[locale];
-  const [mode, setMode] = useState<Mode>('workspace');
+  const [mode, setMode] = useState(initialMode);
   const [, , heading, lead] = text.tools[mode];
-  const [history, setHistory] = useState<History>(EMPTY);
+  const [pdfHistory, setPdfHistory] = useState<History>(EMPTY);
+  const [imageHistory, setImageHistory] = useState<History>(EMPTY);
+  const [pdfName, setPdfName] = useState<string>();
+  const [imageName, setImageName] = useState<string>();
+  const imagesMode = mode === 'images';
+  const [history, setHistory] = imagesMode ? [imageHistory, setImageHistory] : [pdfHistory, setPdfHistory];
+  const [customName, setCustomName] = imagesMode ? [imageName, setImageName] : [pdfName, setPdfName];
   const [sources, setSources] = useState(new Map<string, Entry>());
   const [selected, setSelected] = useState(new Set<string>());
-  const [scope, setScope] = useState<ExportScope>('all');
+  const [scope, setScope] = useState<ExportScope>(initialMode === 'extract' ? 'ranges' : 'all');
   const [ranges, setRanges] = useState('');
-  const [format, setFormat] = useState<ExportFormat>('pdf');
+  const [format, setFormat] = useState<ExportFormat>(() => defaultFormat(initialMode));
   const [imageDpi, setImageDpi] = useState(DEFAULT_IMAGE_DPI);
   const [numbering, setNumbering] = useState(defaultNumbering);
   const [watermark, setWatermark] = useState(defaultWatermark);
   const [watermarkImage, setWatermarkImage] = useState<WatermarkImage>();
-  const [imageLayout, setImageLayout] = useState(defaultImageLayout);
+  const [imageLayout, setImageLayout] = useState<ImageLayoutOptions>(() => imagesMode ? { ...defaultImageLayout, paper: 'a4' } : defaultImageLayout);
   const [imageQuality, setImageQuality] = useState<ImageQuality>('full');
-  const [customName, setCustomName] = useState<string>();
   const [feedback, setFeedback] = useState<Feedback>();
   const [busy, setBusy] = useState<{ message: Message }>();
   const [passwordPrompt, setPasswordPrompt] = useState<PasswordPrompt>();
@@ -260,7 +275,8 @@ export function App() {
     downloadUrls.current.clear();
     if (input.current) input.current.value = '';
     fileDragDepth.current = 0;
-    setHistory(EMPTY);
+    setPdfHistory(EMPTY);
+    setImageHistory(EMPTY);
     setSources(new Map());
     setSelected(new Set());
     setPreviewId(undefined);
@@ -270,17 +286,17 @@ export function App() {
     setPasswordPrompt(undefined);
     setShowRedaction(false);
     setRedactionSourceId('');
-    setMode('workspace');
-    setScope('all');
+    setScope(mode === 'extract' ? 'ranges' : 'all');
     setRanges('');
-    setFormat('pdf');
+    setFormat(defaultFormat(mode));
     setImageDpi(DEFAULT_IMAGE_DPI);
     setNumbering(defaultNumbering);
     setWatermark(defaultWatermark);
     setWatermarkImage(undefined);
-    setImageLayout(defaultImageLayout);
+    setImageLayout(imagesMode ? { ...defaultImageLayout, paper: 'a4' } : defaultImageLayout);
     setImageQuality('full');
-    setCustomName(undefined);
+    setPdfName(undefined);
+    setImageName(undefined);
     setFeedback(undefined);
     setFileHover(false);
     setConfirmClear(false);
@@ -323,19 +339,29 @@ export function App() {
         }
         preview.current = renderer;
         setSources(new Map(files.map((source) => [source.id, source])));
-        setHistory(workspace.history);
-        setMode(workspace.mode);
-        setSelected(new Set(workspace.selected));
-        setScope(workspace.scope);
-        setRanges(workspace.ranges);
-        setFormat(workspace.format);
+        const legacyImages = !workspace.imageHistory && workspace.mode === 'images';
+        const restoredPdf = legacyImages
+          ? draftHistory(workspace.history, new Set(files.filter((source) => source.kind !== 'pdf').map(({ id }) => id)))
+          : workspace.history;
+        const restoredImages = legacyImages
+          ? draftHistory(workspace.history, new Set(files.filter((source) => source.kind === 'pdf').map(({ id }) => id)))
+          : workspace.imageHistory ?? EMPTY;
+        setPdfHistory(restoredPdf);
+        setImageHistory(restoredImages);
+        if ((workspace.mode ?? 'workspace') === routeFromPath(window.location.pathname).mode) {
+          setSelected(new Set(workspace.selected));
+          setScope(workspace.scope);
+          setRanges(workspace.ranges);
+          setFormat(workspace.format);
+        }
         setImageDpi(workspace.imageDpi ?? DEFAULT_IMAGE_DPI);
         setNumbering(workspace.numbering ?? defaultNumbering);
         setWatermark(workspace.watermark ?? defaultWatermark);
         if (savedWatermark?.kind === 'jpeg' || savedWatermark?.kind === 'png') {
           setWatermarkImage({ ...savedWatermark, kind: savedWatermark.kind });
         }
-        setCustomName(workspace.history.pages.length ? workspace.name : undefined);
+        setPdfName(restoredPdf.pages.length && !legacyImages ? workspace.name : undefined);
+        setImageName(restoredImages.pages.length ? (legacyImages ? workspace.name : workspace.imageName) : undefined);
         setImageLayout(workspace.imageLayout);
         setImageQuality(workspace.imageQuality);
         setDraft(stored);
@@ -359,11 +385,11 @@ export function App() {
         if (entry.sessionOnly) sessionOnly.add(entry.id);
         else files.push(entry);
       }
-      const savedHistory = sessionOnly.size ? draftHistory(history, sessionOnly) : history;
-      const savedPageIds = new Set(savedHistory.pages.map((page) => page.id));
+      const savedHistory = sessionOnly.size ? draftHistory(pdfHistory, sessionOnly) : pdfHistory;
+      const savedPageIds = new Set([...savedHistory.pages, ...imageHistory.pages].map((page) => page.id));
       const snapshot = {
-        history: savedHistory, mode, selected: [...selected].filter((id) => savedPageIds.has(id)),
-        scope, ranges, format, name: customName, imageLayout, imageQuality, imageDpi, numbering,
+        history: savedHistory, imageHistory, imageName, mode, selected: [...selected].filter((id) => savedPageIds.has(id)),
+        scope, ranges, format, name: pdfName, imageLayout, imageQuality, imageDpi, numbering,
         watermark, watermarkImageId: watermarkImage?.id,
       };
       if (watermarkImage) files.push(watermarkImage);
@@ -376,7 +402,7 @@ export function App() {
       active = false;
       window.clearTimeout(timer);
     };
-  }, [draft, changingDraft, history, mode, selected, scope, ranges, format, customName, imageLayout, imageQuality, imageDpi, numbering, watermark, watermarkImage, sources]);
+  }, [draft, changingDraft, pdfHistory, imageHistory, mode, selected, scope, ranges, format, pdfName, imageName, imageLayout, imageQuality, imageDpi, numbering, watermark, watermarkImage, sources]);
 
   async function changeDraft(enabled: boolean, clearWorkspace = false) {
     if (changingDraft) return;
@@ -401,21 +427,29 @@ export function App() {
   }
 
   useEffect(() => {
-    const syncLocale = () => setLocale(localeFromPath(window.location.pathname));
-    window.addEventListener('popstate', syncLocale);
-    return () => window.removeEventListener('popstate', syncLocale);
-  }, []);
+    const syncRoute = () => {
+      const route = routeFromPath(window.location.pathname);
+      setLocale(route.locale);
+      if (route.mode !== mode) changeMode(route.mode);
+    };
+    window.addEventListener('popstate', syncRoute);
+    return () => window.removeEventListener('popstate', syncRoute);
+  });
 
   useEffect(() => {
-    const seo = seoFor(locale);
+    const seo = seoFor(locale, mode);
     document.documentElement.lang = locale;
     document.title = seo.title;
-    document.querySelector<HTMLLinkElement>('link[rel="canonical"]')!.href = seo.url;
-    for (const [selector, value] of seo.meta) {
-      document.querySelector<HTMLMetaElement>(`meta[${selector}]`)!.content = value;
+    document.querySelector<HTMLLinkElement>('link[rel="canonical"]')?.setAttribute('href', seo.url);
+    for (const [lang, href] of Object.entries(seo.alternates)) {
+      document.querySelector(`link[rel="alternate"][hreflang="${lang}"]`)?.setAttribute('href', href);
     }
-    document.querySelector('#app-schema')!.textContent = JSON.stringify(seo.schema);
-  }, [locale]);
+    for (const [selector, value] of seo.meta) {
+      document.querySelector(`meta[${selector}]`)?.setAttribute('content', value);
+    }
+    const schema = document.querySelector('#app-schema');
+    if (schema) schema.textContent = JSON.stringify(seo.schema);
+  }, [locale, mode]);
 
   function updatePages(next: PageRef[]) {
     setHistory((current) => ({
@@ -452,12 +486,28 @@ export function App() {
     setFeedback(undefined);
   }
 
-  function chooseMode(next: Mode) {
+  function changeMode(next: Mode) {
+    const sharedWorkspace = imagesMode === (next === 'images');
+    if (!sharedWorkspace) setSelected(new Set());
     setMode(next);
-    setScope(next === 'extract' ? (selectedPages.length ? 'selected' : 'ranges') : 'all');
-    setFormat('pdf');
+    setScope(next === 'extract' ? (sharedWorkspace && selectedPages.length ? 'selected' : 'ranges') : 'all');
+    setFormat(defaultFormat(next));
     if (next === 'images') setImageLayout((layout) => layout.paper === 'original' ? { ...layout, paper: 'a4' } : layout);
+    setPreviewId(undefined);
+    setOutputPreview(undefined);
+    setTextPreview(undefined);
+    setShowRedaction(false);
     setFeedback(undefined);
+  }
+
+  function navigate(event: MouseEvent<HTMLAnchorElement>, language: Locale, next: Mode) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    if (next !== mode && busy) return;
+    if (next === mode && language === locale) return;
+    window.history.pushState(null, '', toolPath(language, next));
+    setLocale(language);
+    if (next !== mode) changeMode(next);
   }
 
   function requestPdfPassword(id: string, file: File, signal: AbortSignal, error?: ErrorCode) {
@@ -563,7 +613,7 @@ export function App() {
       updatePages([...pages, ...newPages]);
       setCustomName((current) => current?.trim() ? current : undefined);
     }
-    if (issues.length) {
+    if (issues.length && routeFromPath(window.location.pathname).mode === mode) {
       setFeedback({ error: true, message: (labels) => {
         const lines = issues.slice(0, 3).map(({ filename, code }) => `${filename} — ${labels.errors[code]}`);
         if (issues.length > 3) lines.push(labels.extraFiles(issues.length - 3));
@@ -679,7 +729,7 @@ export function App() {
     setFeedback(undefined);
     setBusy({ message: (labels) => labels.compressReading });
     try {
-      const result = await runExportWorker(new toolkit.ExportWorker(), { compress: file, preset }, controller.signal, (completed, total) => {
+      const result = await runExportWorker(toolkit.createExportWorker(), { compress: file, preset }, controller.signal, (completed, total) => {
         if (activeJob.current === job) {
           setBusy({ message: (labels) => completed === total ? labels.building : labels.compressProgress(completed, total) });
         }
@@ -793,7 +843,7 @@ export function App() {
     const inWorker = (request: ExportRequest) => {
       let worker: Worker;
       try {
-        worker = new toolkit.ExportWorker();
+        worker = toolkit.createExportWorker();
       } catch {
         throw new WorkspaceError('startExport');
       }
@@ -858,21 +908,15 @@ export function App() {
           <div className="top-actions">
             <span className="privacy-badge"><ShieldCheck size={16} /> {text.onDevice}</span>
             <nav className="language-switch" aria-label={text.language}>
-              {(Object.keys(localePaths) as Locale[]).map((language) => (
+              {locales.map((language) => (
                 <a
                   key={language}
-                  href={localePaths[language]}
+                  href={toolPath(language, mode)}
                   hrefLang={language}
                   lang={language}
                   aria-label={language === 'en' ? 'English' : 'Tiếng Việt'}
                   aria-current={locale === language ? 'page' : undefined}
-                  onClick={(event) => {
-                    if (event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
-                    event.preventDefault();
-                    if (locale === language) return;
-                    window.history.pushState(null, '', localePaths[language]);
-                    setLocale(language);
-                  }}
+                  onClick={(event) => navigate(event, language, mode)}
                 >{language.toUpperCase()}</a>
               ))}
             </nav>
@@ -887,10 +931,12 @@ export function App() {
           <h2>{text.toolsTitle}</h2>
           <nav aria-label={text.toolsLabel}>
             {options.map(({ id, icon: Icon }) => (
-              <button type="button" key={id} className={`nav-item ${mode === id ? 'active' : ''}`} aria-pressed={mode === id} disabled={Boolean(busy)} onClick={() => chooseMode(id)}>
+              <a key={id} href={toolPath(locale, id)} className={`nav-item ${mode === id ? 'active' : ''}`}
+                aria-current={mode === id ? 'page' : undefined} aria-disabled={Boolean(busy)}
+                onClick={(event) => navigate(event, locale, id)}>
                 <Icon size={18} />
                 <span><strong>{text.tools[id][0]}</strong><small>{text.tools[id][1]}</small></span>
-              </button>
+              </a>
             ))}
           </nav>
           <div className="session-note">
