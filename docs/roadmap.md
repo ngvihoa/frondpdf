@@ -18,6 +18,8 @@ All features should work with English and Vietnamese controls, process documents
 
 ## Conversion backlog
 
+The [conversion fixtures](../tests/fixtures/conversions/README.md) map each ticket to sample files and expected results for testing.
+
 Acrobat, Smallpdf, and iLovePDF all offer conversion between PDF and Office formats. PDF24 also covers plain text, Markdown, more image formats, embedded image extraction, and PDF/A. FrondPDF already imports JPG and PNG and renders complete PDF pages to JPG or PNG. The first additions extend those image workflows and expose the text already present in PDF pages. [Adobe Acrobat](https://www.adobe.com/acrobat/online/file-converter.html) · [Smallpdf](https://smallpdf.com/pdf-tools) · [iLovePDF](https://www.ilovepdf.com/) · [PDF24](https://tools.pdf24.org/en/all-tools)
 
 | Priority | Conversion | First deliverable | GitHub issue |
