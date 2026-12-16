@@ -227,6 +227,7 @@ export function App() {
   const toolsReady = toolkit !== undefined && toolkit !== 'failed' && restoreComplete;
 
   const input = useRef<HTMLInputElement>(null);
+  const workspaceUndo = useRef<HTMLButtonElement>(null);
   const preview = useRef<PdfPreview | null>(null);
   const activeJob = useRef<ActiveJob | null>(null);
   const downloadUrls = useRef(new Set<string>());
@@ -426,8 +427,16 @@ export function App() {
   }
 
   function undo() {
-    if (!past.length || busy) return;
-    setHistory({ pages: past.at(-1)!, past: past.slice(0, -1), future: [pages, ...future] });
+    const previous = past.at(-1);
+    if (!previous || busy) return;
+    if (previewPage) {
+      const currentIds = new Set(pages.map((page) => page.id));
+      const restored = previous.find((page) => !currentIds.has(page.id));
+      const nextPreview = restored ?? previous.find((page) => page.id === previewPage.id)
+        ?? previous[Math.min(previewIndex, previous.length - 1)];
+      setPreviewId(nextPreview?.id);
+    }
+    setHistory({ pages: previous, past: past.slice(0, -1), future: [pages, ...future] });
     setSelected(new Set());
     setFeedback(undefined);
   }
@@ -584,6 +593,14 @@ export function App() {
   function remove(ids: Set<string>) {
     updatePages(pages.filter((page) => !ids.has(page.id)));
     setSelected(new Set([...selected].filter((id) => !ids.has(id))));
+  }
+
+  function removePreviewPage() {
+    if (busy || !previewPage) return;
+    const neighbor = pages[previewIndex + 1] ?? pages[previewIndex - 1];
+    remove(new Set([previewPage.id]));
+    setPreviewId(neighbor?.id);
+    if (!neighbor) requestAnimationFrame(() => workspaceUndo.current?.focus());
   }
 
   function move(id: string, destination: number) {
@@ -926,7 +943,7 @@ export function App() {
             <div className="work-card-header">
               <h2><Layers3 size={17} /> {text.pages} <span className="page-count">{pages.length}</span></h2>
               <div className="history-actions">
-                <button type="button" className="icon-button" title={text.undo} aria-label={text.undo} disabled={!past.length || Boolean(busy)} onClick={undo}><Undo2 size={18} /></button>
+                <button ref={workspaceUndo} type="button" className="icon-button" title={text.undo} aria-label={text.undo} disabled={!past.length || Boolean(busy)} onClick={undo}><Undo2 size={18} /></button>
                 <button type="button" className="icon-button" title={text.redo} aria-label={text.redo} disabled={!future.length || Boolean(busy)} onClick={redo}><RotateCcw className="flipped" size={17} /></button>
               </div>
             </div>
@@ -1121,9 +1138,17 @@ export function App() {
       {previewPage && <Dialog closeLabel={text.close} title={text.previewPosition(previewIndex + 1, pages.length)} close={() => setPreviewId(undefined)}>
         <PagePreview key={previewPage.id} page={previewPage} source={sources.get(previewPage.sourceId)!} renderer={preview.current!}
           unavailableLabel={text.unavailablePreview} imageLayout={imageLayout} large />
-        <div className="dialog-actions preview-navigation">
-          <button type="button" className="button secondary" disabled={previewIndex === 0} onClick={() => setPreviewId(pages[previewIndex - 1].id)}><ArrowUp size={16} /> {text.previousPage}</button>
-          <button type="button" className="button secondary" disabled={previewIndex === pages.length - 1} onClick={() => setPreviewId(pages[previewIndex + 1].id)}>{text.nextPage} <ArrowDown size={16} /></button>
+        <div className="dialog-actions page-preview-actions">
+          <div>
+            <button type="button" className="button secondary" disabled={previewIndex === 0} onClick={() => setPreviewId(pages[previewIndex - 1].id)}><ArrowUp size={16} /> {text.previousPage}</button>
+            <button type="button" className="button secondary" disabled={previewIndex === pages.length - 1} onClick={() => setPreviewId(pages[previewIndex + 1].id)}>{text.nextPage} <ArrowDown size={16} /></button>
+          </div>
+          <div>
+            <button type="button" className="button secondary" disabled={!past.length || Boolean(busy)} onClick={undo}><Undo2 size={16} /> {text.undo}</button>
+            <button type="button" className="button secondary preview-delete" disabled={Boolean(busy)} onClick={removePreviewPage}>
+              <Trash2 size={16} /> {text.removePage(previewIndex + 1)}
+            </button>
+          </div>
         </div>
       </Dialog>}
       {textPreview && <Dialog closeLabel={text.close} title={text.previewText} close={() => setTextPreview(undefined)}>

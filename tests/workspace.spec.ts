@@ -21,6 +21,56 @@ async function downloadedBytes(download: Download) {
   return Buffer.concat(chunks);
 }
 
+test('deletes pages in preview and restores them through workspace history', async ({ context, page }) => {
+  await page.setViewportSize({ width: 320, height: 680 });
+  await page.goto('/', { waitUntil: 'networkidle' });
+  await context.setOffline(true);
+  const source = await PDFDocument.create();
+  source.addPage([200, 320]);
+  source.addPage([350, 250]);
+  source.addPage([420, 180]);
+  await page.locator('input[type=file][multiple]').setInputFiles({
+    name: 'preview.pdf', mimeType: 'application/pdf', buffer: Buffer.from(await source.save()),
+  });
+  await page.getByRole('checkbox', { name: 'Select page 2', exact: true }).check();
+  await page.getByRole('button', { name: 'Preview page 2', exact: true }).click();
+  const dialog = page.getByRole('dialog');
+  const preview = dialog.locator('canvas:visible');
+  await expect(preview).toHaveAttribute('height', '1029');
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+
+  await dialog.getByRole('button', { name: 'Delete page 2', exact: true }).click();
+  await expect(dialog).toHaveAccessibleName('Page 2 of 2');
+  await expect(preview).toHaveAttribute('height', '618');
+  await expect(dialog.getByRole('button', { name: 'Next page' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(dialog).toHaveAccessibleName('Page 2 of 3');
+  await expect(preview).toHaveAttribute('height', '1029');
+
+  await dialog.getByRole('button', { name: 'Delete page 2', exact: true }).click();
+  await dialog.getByRole('button', { name: 'Delete page 2', exact: true }).click();
+  await expect(dialog).toHaveAccessibleName('Page 1 of 1');
+  await expect(dialog.getByRole('button', { name: 'Previous page' })).toBeDisabled();
+  await dialog.getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Select page 1', exact: true })).not.toBeChecked();
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  const exported = await PDFDocument.load(await downloadedBytes(await pending));
+  expect(exported.getPages().map((item) => item.getWidth())).toEqual([200]);
+
+  await page.getByRole('link', { name: 'Tiếng Việt' }).click();
+  await page.getByRole('button', { name: 'Xem trước trang 1', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: 'Hoàn tác', exact: true })).toBeEnabled();
+  await dialog.getByRole('button', { name: 'Xóa trang 1', exact: true }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator('.page-card')).toHaveCount(0);
+  const undo = page.getByRole('button', { name: 'Hoàn tác', exact: true });
+  await expect(undo).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.page-card')).toHaveCount(1);
+});
+
 test('previews and exports UTF-8 TXT and Markdown from PDF pages offline', async ({ context, page }) => {
   await page.goto('/', { waitUntil: 'networkidle' });
   const requests: string[] = [];
