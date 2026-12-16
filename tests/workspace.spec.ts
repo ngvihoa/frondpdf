@@ -21,6 +21,50 @@ async function downloadedBytes(download: Download) {
   return Buffer.concat(chunks);
 }
 
+test('suggests an export name from the first imported file that still has pages', async ({ page }) => {
+  await page.goto('/', { waitUntil: 'networkidle' });
+  const input = page.locator('input[type=file][multiple]');
+  const name = page.getByRole('textbox', { name: 'File name' });
+  const pdf = await pdfFixture();
+  const source = (name: string) => ({ name, mimeType: 'application/pdf', buffer: pdf });
+  const remove = page.getByRole('button', { name: 'Delete page 1', exact: true });
+  await expect(name).toHaveValue('');
+  await input.setInputFiles([source('original.pdf'), source('second.pdf')]);
+  await expect(name).toHaveValue('original');
+  await remove.click();
+  await expect(name).toHaveValue('original');
+  await remove.click();
+  await expect(name).toHaveValue('second');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(name).toHaveValue('original');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(name).toHaveValue('second');
+
+  await name.fill('Manual name for the old document');
+  await page.getByRole('checkbox', { name: 'Select all', exact: true }).check();
+  await page.getByRole('button', { name: 'Delete', exact: true }).click();
+  await expect(name).toHaveValue('');
+  await input.setInputFiles(source('new-document.pdf'));
+  await expect(name).toHaveValue('new-document');
+  await page.getByRole('button', { name: 'Undo', exact: true }).click();
+  await expect(name).toHaveValue('');
+  await page.getByRole('button', { name: 'Redo', exact: true }).click();
+  await expect(name).toHaveValue('new-document');
+
+  await name.fill('Another manual name');
+  await input.setInputFiles(source('still-using-manual.pdf'));
+  await expect(page.locator('.page-card')).toHaveCount(4);
+  await expect(name).toHaveValue('Another manual name');
+  await name.fill('');
+  await expect(name).toHaveValue('');
+  await input.setInputFiles(source('added-after-clearing.pdf'));
+  await expect(name).toHaveValue('new-document');
+
+  const pending = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download PDF', exact: true }).click();
+  expect((await pending).suggestedFilename()).toBe('new-document.pdf');
+});
+
 test('deletes pages in preview and restores them through workspace history', async ({ context, page }) => {
   await page.setViewportSize({ width: 320, height: 680 });
   await page.goto('/', { waitUntil: 'networkidle' });

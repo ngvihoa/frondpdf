@@ -233,10 +233,10 @@ export function App() {
   const downloadUrls = useRef(new Set<string>());
   const fileDragDepth = useRef(0);
   const { pages, past, future } = history;
-  const firstSource = sources.values().next().value;
-  const name = customName ?? filenameStem(firstSource?.file.name.replace(/\.(?:jpe?g|png|webp|avif)$/i, '') ?? '');
   const selectedPages = pages.filter((page) => selected.has(page.id));
   const currentSources = new Set(pages.map((page) => page.sourceId));
+  const firstSource = [...sources.values()].find(({ id }) => currentSources.has(id));
+  const name = customName ?? (firstSource ? filenameStem(firstSource.file.name.replace(/\.(?:jpe?g|png|webp|avif)$/i, '')) : '');
   const pdfSources = [...currentSources].map((id) => sources.get(id)!).filter((source) => source.kind === 'pdf');
   const redactionSource = pdfSources.find(({ id }) => id === redactionSourceId) ?? pdfSources[0];
   const imagePages = pages.filter((page) => sources.get(page.sourceId)?.kind !== 'pdf');
@@ -335,7 +335,7 @@ export function App() {
         if (savedWatermark?.kind === 'jpeg' || savedWatermark?.kind === 'png') {
           setWatermarkImage({ ...savedWatermark, kind: savedWatermark.kind });
         }
-        setCustomName(workspace.name);
+        setCustomName(workspace.history.pages.length ? workspace.name : undefined);
         setImageLayout(workspace.imageLayout);
         setImageQuality(workspace.imageQuality);
         setDraft(stored);
@@ -423,6 +423,7 @@ export function App() {
       past: [...current.past.slice(-39), current.pages],
       future: [],
     }));
+    if (!next.length) setCustomName(undefined);
     setFeedback(undefined);
   }
 
@@ -437,13 +438,16 @@ export function App() {
       setPreviewId(nextPreview?.id);
     }
     setHistory({ pages: previous, past: past.slice(0, -1), future: [pages, ...future] });
+    if (!previous.length) setCustomName(undefined);
     setSelected(new Set());
     setFeedback(undefined);
   }
 
   function redo() {
-    if (!future.length || busy) return;
-    setHistory({ pages: future[0], past: [...past, pages], future: future.slice(1) });
+    const [next, ...remaining] = future;
+    if (!next || busy) return;
+    setHistory({ pages: next, past: [...past, pages], future: remaining });
+    if (!next.length) setCustomName(undefined);
     setSelected(new Set());
     setFeedback(undefined);
   }
@@ -557,6 +561,7 @@ export function App() {
     if (newPages.length) {
       setSources(entries);
       updatePages([...pages, ...newPages]);
+      setCustomName((current) => current?.trim() ? current : undefined);
     }
     if (issues.length) {
       setFeedback({ error: true, message: (labels) => {
