@@ -1,11 +1,12 @@
-import UnlockWorker from './pdf-password-worker?worker&inline';
+import unlockSource from './generated/password-worker.js';
+import { inlineWorker } from './inline-worker';
 import type { PasswordRequest, PasswordResponse } from './pdf-password-worker';
 import { WorkspaceError } from './workspace-error';
 
 export function unlockPdf(file: File, password: string, signal: AbortSignal): Promise<File> {
   return new Promise((resolve, reject) => {
     signal.throwIfAborted();
-    const worker = new UnlockWorker();
+    const worker = inlineWorker(unlockSource);
     function cleanup() {
       signal.removeEventListener('abort', abort);
       worker.terminate();

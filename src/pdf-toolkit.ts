@@ -1,2 +1,7 @@
 export { PdfPreview } from './pdf-preview';
-export { default as ExportWorker } from './export-worker?worker&inline';
+import exportSource from './generated/export-worker.js';
+import { inlineWorker } from './inline-worker';
+
+export function createExportWorker() {
+  return inlineWorker(exportSource);
+}

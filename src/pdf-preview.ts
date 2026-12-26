@@ -1,26 +1,22 @@
 import { AnnotationMode, getDocument, PDFWorker, type PDFDocumentLoadingTask } from 'pdfjs-dist';
-import PreviewWorker from 'pdfjs-dist/build/pdf.worker.min.mjs?worker&inline';
+import previewSource from './generated/preview-worker.js';
+import pdfAssets from './generated/pdf-assets.js';
+import { inlineWorker } from './inline-worker';
 import { WorkspaceError } from './workspace-error';
 import { canvasDimensions, type RasterSize } from './page-raster';
 
-const bundledFiles = import.meta.glob<string>([
-  '../node_modules/pdfjs-dist/cmaps/*.bcmap',
-  '../node_modules/pdfjs-dist/standard_fonts/*.{pfb,ttf}',
-  '../node_modules/pdfjs-dist/wasm/{jbig2,openjpeg}.wasm',
-], { eager: true, import: 'default', query: '?url&inline' });
-const bundledAssets = new Map(Object.entries(bundledFiles).map(([path, value]) => [path.split('/').at(-1), value]));
+const bundledAssets = new Map(Object.entries(pdfAssets));
 
 class LocalPdfAssets {
   async fetch({ filename }: { filename: string }): Promise<Uint8Array<ArrayBuffer>> {
-    const url = bundledAssets.get(filename);
-    if (!url) throw new Error('PDF resource missing from the build.');
-    const base64 = url.slice(url.indexOf(',') + 1);
+    const base64 = bundledAssets.get(filename);
+    if (!base64) throw new Error('PDF resource missing from the build.');
     return Uint8Array.from(atob(base64), (character) => character.charCodeAt(0));
   }
 }
 
 export class PdfPreview {
-  private readonly port = new PreviewWorker();
+  private readonly port = inlineWorker(previewSource);
   private readonly worker = PDFWorker.create({ port: this.port });
   private readonly tasks = new Map<string, PDFDocumentLoadingTask>();
 

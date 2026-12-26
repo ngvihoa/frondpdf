@@ -1,5 +1,10 @@
 node_modules/
 dist/
+.next/
+out/
+src/generated/
+next-env.d.ts
+*.tsbuildinfo
 .vercel/
 playwright-report/
 test-results/
