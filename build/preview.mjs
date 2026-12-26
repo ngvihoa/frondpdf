@@ -8,8 +8,8 @@ const root = resolve('out');
 const headers = Object.fromEntries(vercel.headers[0].headers.map(({ key, value }) => [key, value]));
 const mime = {
   '.css': 'text/css', '.html': 'text/html; charset=utf-8', '.js': 'text/javascript',
-  '.json': 'application/json', '.png': 'image/png', '.svg': 'image/svg+xml', '.xml': 'application/xml',
-  '.txt': 'text/plain; charset=utf-8',
+  '.json': 'application/json', '.md': 'text/markdown; charset=utf-8', '.png': 'image/png',
+  '.svg': 'image/svg+xml', '.xml': 'application/xml', '.txt': 'text/plain; charset=utf-8',
 };
 
 createServer(async (request, response) => {
@@ -24,7 +24,9 @@ createServer(async (request, response) => {
     if (request.method === 'HEAD') response.end();
     else createReadStream(file).pipe(response);
   } catch {
-    response.writeHead(404, { ...headers, 'Content-Type': 'text/plain; charset=utf-8' });
-    response.end('Not found');
+    const notFound = join(root, '404.html');
+    response.writeHead(404, { ...headers, 'Content-Type': 'text/html; charset=utf-8' });
+    if (request.method === 'HEAD') response.end();
+    else createReadStream(notFound).pipe(response);
   }
 }).listen(4185, '127.0.0.1');

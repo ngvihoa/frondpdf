@@ -1505,6 +1505,13 @@ test('ships localized HTML and discovery files for every tool route', async ({ r
     expect(sitemap).toContain(`<loc>https://frondpdf.vercel.app${route}</loc>`);
     expect(sitemap).toContain(`<loc>https://frondpdf.vercel.app/vi${route}</loc>`);
   }
-  expect((await request.get('/unknown-tool/')).status()).toBe(404);
+  const notFound = await request.get('/unknown-tool/');
+  expect(notFound.status()).toBe(404);
+  const notFoundHtml = await notFound.text();
+  expect(notFoundHtml).toContain('Page not found');
+  expect(notFoundHtml).toContain('href="/"');
+  expect(notFoundHtml).not.toMatch(/<style\b|style="/i);
+  expect((await request.get('/pdf-asset-licenses.txt')).ok()).toBeTruthy();
+  expect((await request.get('/third-party-licenses.md')).ok()).toBeTruthy();
   expect((await request.get('/social-card.png')).headers()['content-type']).toContain('image/png');
 });

@@ -426,15 +426,18 @@ export function App({ initialLocale, initialMode }: { initialLocale: Locale; ini
     }
   }
 
+  const syncRoute = useRef(() => {});
+  syncRoute.current = () => {
+    const route = routeFromPath(window.location.pathname);
+    setLocale(route.locale);
+    if (route.mode !== mode) changeMode(route.mode);
+  };
+
   useEffect(() => {
-    const syncRoute = () => {
-      const route = routeFromPath(window.location.pathname);
-      setLocale(route.locale);
-      if (route.mode !== mode) changeMode(route.mode);
-    };
-    window.addEventListener('popstate', syncRoute);
-    return () => window.removeEventListener('popstate', syncRoute);
-  });
+    const onPopState = () => syncRoute.current();
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     const seo = seoFor(locale, mode);

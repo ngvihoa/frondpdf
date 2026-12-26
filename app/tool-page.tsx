@@ -8,7 +8,7 @@ import { modes, toolSlugs, type Mode } from '../src/routes';
 import { seoFor } from '../src/seo';
 
 export type ToolParams = { tool?: string[] };
-const favicon = `data:image/svg+xml;base64,${readFileSync(join(process.cwd(), 'public/favicon.svg'), 'base64')}`;
+export const favicon = `data:image/svg+xml;base64,${readFileSync(join(process.cwd(), 'public/favicon.svg'), 'base64')}`;
 
 export function staticToolParams() {
   return [{ tool: [] }, ...modes.map((mode) => ({ tool: [toolSlugs[mode]] }))];
